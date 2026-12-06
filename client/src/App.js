@@ -20,6 +20,8 @@ import ResetPassword from "./pages/ResetPassword/ResetPassword";
 import Register from "./pages/Register/Register";
 import Logout from "./pages/Logout";
 import AuthWrapper from "./AuthWrapper";
+import NotFound from "./pages/NotFound";
+import { LayoutModeProvider } from "./shell/layoutMode";
 
 import modulesConfig from "./config/modulesConfig";
 import PrintWorkflow from "./pages/businessautomation/simple_workflowbuilder/components/PrintWorkflow";
@@ -40,6 +42,7 @@ export default function App() {
 
   return (
     <DirectionProvider dir={dir}>
+      <LayoutModeProvider>
       <SessionBoundary>
         <QueryClientProvider client={queryClient}>
           {!isStandalonePublishedExperiencePage && (
@@ -137,10 +140,14 @@ export default function App() {
                   );
                 }
               )}
+
+              {/* Anything else: a clear "not found" page instead of a blank screen */}
+              <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>
         </QueryClientProvider>
       </SessionBoundary>
+      </LayoutModeProvider>
     </DirectionProvider>
   );
 }

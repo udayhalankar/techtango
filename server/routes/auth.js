@@ -8,6 +8,8 @@ const nodemailer = require('nodemailer');
 const { OAuth2Client } = require('google-auth-library');
 const { logAudit } = require('../utils/auditLogger');
 const { verifyToken } = require('../middleware/authMiddleware'); // add this import
+const { ADMIN_ROLES } = require('../middleware/requireAdmin');
+const isAdminRole = (role) => ADMIN_ROLES.has(String(role || '').toLowerCase());
 const { appUrl } = require('../utils/appBaseUrl');
 const { sendAlertEmail } = require('../utils/alertMailer');
 
@@ -76,20 +78,34 @@ try {
     const userId   = req.user?.id || req.user?.userId || null;
     const tenantId = req.user?.tenant_id ?? null;
 
-    // (optional) fetch name/display fields from DB
-    // const { rows } = await pool.query(
-    //   `SELECT id, firstname, lastname, email FROM users WHERE id=$1`,
-    //   [userId]
-    // );
-    // const u = rows[0];
+    // Display fields for the app chrome. The token carries no role or tenant
+    // name, so read them from the database (the fields above stay as before).
+    let u = null;
+    if (userId) {
+      const { rows } = await pool.query(
+        `SELECT u.firstname, u.lastname, u.email, u.role, u.tenant_id, t.tenantname
+           FROM users u
+           LEFT JOIN tenants t ON t.id = u.tenant_id
+          WHERE u.id = $1`,
+        [userId]
+      );
+      u = rows[0] || null;
+    }
+    const role = u?.role || null;
 
     return res.json({
       user_id: userId,
-      user_name: req.user?.firstname
-        ? `${req.user.firstname} ${req.user.lastname || ''}`.trim()
-        : req.user?.email || 'User',
-      tenant_id: tenantId,
-      roles: req.user?.roles || []
+      user_name: u?.firstname
+        ? `${u.firstname} ${u.lastname || ''}`.trim()
+        : req.user?.firstname
+          ? `${req.user.firstname} ${req.user.lastname || ''}`.trim()
+          : req.user?.email || 'User',
+      tenant_id: tenantId ?? u?.tenant_id ?? null,
+      roles: req.user?.roles || [],
+      email: u?.email || req.user?.email || null,
+      role,
+      is_admin: isAdminRole(role),
+      tenant_name: u?.tenantname || null,
     });
   } catch (e) {
     console.error('/auth/me failed:', e.message);
@@ -112,7 +128,7 @@ router.post('/register', async (req, res) => {
     );
     const newUser = result.rows[0];
 
-    const activationToken = jwt.sign({ userId: newUser.id }, JWT_SECRET, { expiresIn: '1d' });
+    const activationToken = jwt.sign({ userId: newUser.id, purpose: 'activation' }, JWT_SECRET, { expiresIn: '1d' });
     const activationLink = appUrl(`/activate?token=${activationToken}`);
 
     const { transporter, mailFrom, smtpUser } = buildMailTransporter();
@@ -255,6 +271,7 @@ router.post('/reset-password', async (req, res) => {
 router.get('/activate', async (req, res) => {
   try {
     const decoded = jwt.verify(req.query.token, JWT_SECRET);
+    if (decoded.purpose !== 'activation') throw new Error('Not an activation token');
     await pool.query('UPDATE users SET is_active = true WHERE id = $1', [decoded.userId]);
     res.redirect(`${GOOGLE_REDIRECT_URI}/login`);
   } catch (err) {

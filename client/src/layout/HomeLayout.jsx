@@ -128,7 +128,7 @@ export default function HomeLayout() {
             <ListItemIcon><ListAltIcon /></ListItemIcon>
             <ListItemText primary="Workflow Designer" />
           </ListItemButton>
-          <ListItemButton component={Link} to="/wfmanager">
+          <ListItemButton component={Link} to="/workflowmanager">
             <ListItemIcon><ListAltIcon /></ListItemIcon>
             <ListItemText primary="Workflow Manager" />
           </ListItemButton>

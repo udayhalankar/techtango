@@ -16,6 +16,10 @@ import reportWebVitals from './reportWebVitals';
 
 import axios from 'axios';
 import { handleAuthError } from './auth/sessionManager';
+import { installAuthTokenAttachment } from './auth/attachAuthToken';
+
+// Send the login token with every request to this app's API (see the file for details).
+installAuthTokenAttachment();
 // import * as serviceWorkerRegistration from './serviceWorkerRegistration';
 // serviceWorkerRegistration.unregister();
 

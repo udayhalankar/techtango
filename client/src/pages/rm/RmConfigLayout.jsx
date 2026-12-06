@@ -22,8 +22,8 @@ import ClassificationsPage from "../rm/lists/ClassificationsPage";
 import MetadataCategoriesPage from "../rm/lists/MetadataCategoriesPage";
 
 
-const NAVBAR_H = 66;
-const SIDENAV_W = 232;
+const NAVBAR_H = "var(--app-top-offset, 66px)"; // AppShell sets it; classic uses 66px
+const SIDENAV_W = "var(--app-side-offset, 232px)";
 
 export default function RmConfigLayout() {
   return (

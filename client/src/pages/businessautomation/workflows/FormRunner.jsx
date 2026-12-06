@@ -225,7 +225,7 @@ export default function FormRunner() {
         openForm(nextFormId, nextInstId, nextTaskId, masterRowId);
       } else {
         // No next step returned — send user to assignments
-        navigate('/workflows/assignments');
+        navigate('/wfassignments');
       }
     } catch (e) {
       console.error(e);

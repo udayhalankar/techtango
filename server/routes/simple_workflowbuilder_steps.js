@@ -86,10 +86,6 @@ module.exports = function simpleWorkflowbuilderStepsRouter() {
     next();
   });
 
-  // Put echo FIRST so it never hits param routes
-  router.get('/__echo', (req, res) => {
-    return res.json({ ok: true, at: Date.now() });
-  });
 
 
 

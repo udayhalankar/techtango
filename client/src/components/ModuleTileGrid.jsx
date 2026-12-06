@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useLocation } from "react-router-dom";
+import { useLayoutMode } from "../shell/layoutMode";
+import { findModule } from "../shell/navigation";
+import { SegmentedTabs, ShellPageHeader, SHELL_UI } from "../shell/ui";
 
 import {
   Box,
@@ -61,6 +64,19 @@ const MODULE_GRID_DESIGN = {
   panelRadius: "6px",
 };
 
+/* AppShell layout: near-full width, light header, flat square panels,
+   catalogue-style tiles. The classic layout keeps MODULE_GRID_DESIGN. */
+const SHELL_GRID_DESIGN = {
+  ...MODULE_GRID_DESIGN,
+  pageBackground: "transparent",
+  maxWidth: "none",
+  contentWidth: "100%",
+  columns: { xs: 1, sm: 2, md: 3, lg: 3, xl: 4 },
+  tileGap: 2.5,
+  tileRadius: SHELL_UI.radius,
+  panelRadius: SHELL_UI.radius,
+};
+
 /* =============================================================================
    MAIN
 ============================================================================= */
@@ -100,6 +116,11 @@ export default function ModuleTileGrid({
 
   const theme = useTheme();
 
+  const { isShell } = useLayoutMode();
+  const location = useLocation();
+  const design = isShell ? SHELL_GRID_DESIGN : MODULE_GRID_DESIGN;
+  const isXl = useMediaQuery(theme.breakpoints.up("xl"));
+
   const isLg = useMediaQuery(
     theme.breakpoints.up("lg")
   );
@@ -112,13 +133,15 @@ export default function ModuleTileGrid({
     theme.breakpoints.between("sm", "md")
   );
 
-  const currentColumns = isLg
-    ? MODULE_GRID_DESIGN.columns.lg
+  const currentColumns = isShell && isXl
+    ? design.columns.xl
+    : isLg
+    ? design.columns.lg
     : isMd
-      ? MODULE_GRID_DESIGN.columns.md
+      ? design.columns.md
       : isSm
-        ? MODULE_GRID_DESIGN.columns.sm
-        : MODULE_GRID_DESIGN.columns.xs;
+        ? design.columns.sm
+        : design.columns.xs;
 
   /* ===========================================================================
      SEARCH
@@ -154,7 +177,7 @@ export default function ModuleTileGrid({
 
   const pageSize =
     currentColumns *
-    MODULE_GRID_DESIGN.rowsPerPage;
+    design.rowsPerPage;
 
   const pageCount = Math.max(
     1,
@@ -187,6 +210,9 @@ export default function ModuleTileGrid({
     currentColumns,
   ]);
 
+  const customTile = Boolean(renderTileContent) || tileVariant === "approval";
+  const shellCatalogTile = isShell && !customTile;
+
   useEffect(() => {
     if (
       pageIndex !==
@@ -211,32 +237,48 @@ export default function ModuleTileGrid({
         minHeight: "100vh",
 
         bgcolor:
-          MODULE_GRID_DESIGN.pageBackground,
+          design.pageBackground,
 
         color: "#223548",
 
-        pb: 7,
+        pb: isShell ? 3 : 7,
       }}
     >
       <Container
         maxWidth={false}
         sx={{
           width:
-            MODULE_GRID_DESIGN.contentWidth,
+            design.contentWidth,
 
           maxWidth:
-            MODULE_GRID_DESIGN.maxWidth,
+            design.maxWidth,
 
           mx: "auto",
 
           pt: 3,
           pb: 4,
+
+          ...(isShell ? { px: SHELL_UI.pagePx } : {}),
         }}
       >
         {/* ================================================================ */}
-        {/* BANNER */}
+        {/* BANNER (classic) / PAGE HEADER (AppShell) */}
         {/* ================================================================ */}
 
+        {isShell ? (
+          <ShellPageHeader
+            eyebrow={findModule(location.pathname)?.label || "Digital workplace"}
+            title={title}
+            description={subtitle || null}
+            actions={
+              titleBarTabs?.length ? (
+                <SegmentedTabs tabs={titleBarTabs} />
+              ) : titleBarActions ? (
+                <Box sx={SHELL_ACTIONS_SX}>{titleBarActions}</Box>
+              ) : null
+            }
+          />
+        ) : (
         <Paper
           elevation={0}
           sx={{
@@ -490,6 +532,7 @@ export default function ModuleTileGrid({
             ) : null}
           </Stack>
         </Paper>
+        )}
 
         {/* ================================================================ */}
         {/* WHITE CONTENT PANEL */}
@@ -498,18 +541,23 @@ export default function ModuleTileGrid({
         <Paper
           elevation={0}
           sx={{
-            border:
-              "1px solid #e1e5e9",
+            border: isShell
+              ? 0
+              : "1px solid #e1e5e9",
 
             borderRadius:
-              MODULE_GRID_DESIGN.panelRadius,
+              design.panelRadius,
 
-            bgcolor: "#ffffff",
+            bgcolor: isShell
+              ? "transparent"
+              : "#ffffff",
 
-            p: {
-              xs: 2,
-              md: 2.5,
-            },
+            p: isShell
+              ? 0
+              : {
+                  xs: 2,
+                  md: 2.5,
+                },
           }}
         >
           {/* ============================================================= */}
@@ -531,15 +579,26 @@ export default function ModuleTileGrid({
               }}
               justifyContent="space-between"
               spacing={2}
-              sx={{
-                mb: 2,
+              sx={
+                isShell
+                  ? {
+                      mb: 2.5,
+                      p: 2.5,
+                      bgcolor: "#ffffff",
+                      border: `1px solid ${SHELL_UI.border}`,
+                      borderRadius: SHELL_UI.radius,
+                    }
+                  : {
+                      mb: 2,
 
-                pb: 1.8,
+                      pb: 1.8,
 
-                borderBottom:
-                  "1px solid #edf0f3",
-              }}
+                      borderBottom:
+                        "1px solid #edf0f3",
+                    }
+              }
             >
+              {isShell && !primaryAction && !controls ? null : (
               <Stack
                 direction="row"
                 alignItems="center"
@@ -563,7 +622,7 @@ export default function ModuleTileGrid({
                       border: 0,
 
                       borderRadius:
-                        "7px",
+                        isShell ? "3px" : "7px",
 
                       bgcolor:
                         "#0a6ed1",
@@ -582,8 +641,9 @@ export default function ModuleTileGrid({
                       cursor:
                         "pointer",
 
-                      boxShadow:
-                        "0 3px 8px rgba(10,110,209,.18)",
+                      boxShadow: isShell
+                        ? "none"
+                        : "0 3px 8px rgba(10,110,209,.18)",
 
                       "&:hover": {
                         bgcolor:
@@ -599,13 +659,16 @@ export default function ModuleTileGrid({
 
                 {controls || null}
               </Stack>
+              )}
 
               <Stack
                 direction="row"
                 spacing={1}
                 alignItems="center"
                 sx={{
-                  flex: "0 0 auto",
+                  flex: isShell && !primaryAction && !controls
+                    ? "1 1 auto"
+                    : "0 0 auto",
                 }}
               >
                 {searchEnabled ? (
@@ -626,22 +689,27 @@ export default function ModuleTileGrid({
                     }
                     size="small"
                     sx={{
-                      width: {
-                        xs: "100%",
-                        sm: 290,
-                      },
+                      width: isShell
+                        ? {
+                            xs: "100%",
+                            sm: primaryAction || controls ? 420 : "100%",
+                          }
+                        : {
+                            xs: "100%",
+                            sm: 290,
+                          },
 
                       "& .MuiOutlinedInput-root":
                         {
-                          height: 36,
+                          height: isShell ? 44 : 36,
 
                           borderRadius:
-                            "18px",
+                            isShell ? "3px" : "18px",
 
                           bgcolor:
                             "#ffffff",
 
-                          fontSize: 12,
+                          fontSize: isShell ? 14 : 12,
 
                           "& fieldset":
                             {
@@ -781,17 +849,21 @@ export default function ModuleTileGrid({
                   display: "grid",
 
                   gap:
-                    MODULE_GRID_DESIGN.tileGap,
+                    design.tileGap,
 
                   gridTemplateColumns:
                     {
-                      xs: `repeat(${MODULE_GRID_DESIGN.columns.xs}, minmax(0, 1fr))`,
+                      xs: `repeat(${design.columns.xs}, minmax(0, 1fr))`,
 
-                      sm: `repeat(${MODULE_GRID_DESIGN.columns.sm}, minmax(0, 1fr))`,
+                      sm: `repeat(${design.columns.sm}, minmax(0, 1fr))`,
 
-                      md: `repeat(${MODULE_GRID_DESIGN.columns.md}, minmax(0, 1fr))`,
+                      md: `repeat(${design.columns.md}, minmax(0, 1fr))`,
 
-                      lg: `repeat(${MODULE_GRID_DESIGN.columns.lg}, minmax(0, 1fr))`,
+                      lg: `repeat(${design.columns.lg}, minmax(0, 1fr))`,
+
+                      ...(design.columns.xl
+                        ? { xl: `repeat(${design.columns.xl}, minmax(0, 1fr))` }
+                        : {}),
                     },
                 }}
               >
@@ -870,26 +942,31 @@ export default function ModuleTileGrid({
                           bgcolor:
                             "#ffffff",
 
-                          border:
-                            "1px solid #dce2e8",
+                          border: isShell
+                            ? `1px solid ${SHELL_UI.border}`
+                            : "1px solid #dce2e8",
 
                           borderRadius:
-                            MODULE_GRID_DESIGN.tileRadius,
+                            design.tileRadius,
 
-                          p:
-                            tileVariant ===
-                            "approval"
+                          p: shellCatalogTile
+                            ? 0
+                            : tileVariant ===
+                              "approval"
                               ? 1.7
                               : 1.6,
 
-                          height:
-                            MODULE_GRID_DESIGN.tileHeight,
+                          height: shellCatalogTile
+                            ? "auto"
+                            : design.tileHeight,
 
-                          minHeight:
-                            MODULE_GRID_DESIGN.tileHeight,
+                          minHeight: shellCatalogTile
+                            ? 196
+                            : design.tileHeight,
 
-                          maxHeight:
-                            MODULE_GRID_DESIGN.tileHeight,
+                          maxHeight: shellCatalogTile
+                            ? "none"
+                            : design.tileHeight,
 
                           width:
                             "100%",
@@ -917,8 +994,9 @@ export default function ModuleTileGrid({
                               ? "pointer"
                               : "default",
 
-                          boxShadow:
-                            "0 2px 5px rgba(28,45,65,.04)",
+                          boxShadow: isShell
+                            ? "none"
+                            : "0 2px 5px rgba(28,45,65,.04)",
 
                           transition:
                             "transform .16s ease, box-shadow .16s ease, border-color .16s ease",
@@ -926,14 +1004,16 @@ export default function ModuleTileGrid({
                           "&:hover":
                             actionable
                               ? {
-                                  transform:
-                                    "translateY(-2px)",
+                                  transform: isShell
+                                    ? "none"
+                                    : "translateY(-2px)",
 
-                                  boxShadow:
-                                    "0 8px 18px rgba(28,45,65,.10)",
+                                  boxShadow: isShell
+                                    ? "none"
+                                    : "0 8px 18px rgba(28,45,65,.10)",
 
                                   borderColor:
-                                    "#8fb0d0",
+                                    isShell ? "#9fb7cc" : "#8fb0d0",
                                 }
                               : undefined,
                         }}
@@ -948,6 +1028,14 @@ export default function ModuleTileGrid({
                             tile={
                               tile
                             }
+                          />
+                        ) : shellCatalogTile ? (
+                          <ShellCatalogTile
+                            tile={tile}
+                            Icon={Icon}
+                            iconColor={iconColor}
+                            tileActionable={actionable}
+                            showDefaultFooter={showDefaultFooter}
                           />
                         ) : (
                           <DefaultTile
@@ -1096,6 +1184,65 @@ export default function ModuleTileGrid({
         </Paper>
       </Container>
     </Box>
+  );
+}
+
+/* =============================================================================
+   APPSHELL PIECES
+============================================================================= */
+
+// Title-bar actions were styled for the dark banner (white on dark); restyle
+// them for the light AppShell header.
+const SHELL_ACTIONS_SX = {
+  "& .MuiIconButton-root, & .MuiButton-root": {
+    color: "#0879df",
+    bgcolor: "#ffffff",
+    borderColor: SHELL_UI.border,
+    "&:hover": { bgcolor: "#f2f7fc" },
+  },
+  "& .MuiButton-contained": { color: "#ffffff", bgcolor: "#0879df", "&:hover": { bgcolor: "#0663b6" } },
+};
+
+// Catalogue tile (AUGMIS Marketplace card): header with icon, title and
+// description; footer with a note and an Open button. The whole tile is the
+// link, so the "button" is drawn, not a nested interactive element.
+function ShellCatalogTile({ tile, Icon, iconColor, tileActionable, showDefaultFooter }) {
+  const note = tile.headerLabel || tile.meta || tile.category || "";
+  return (
+    <>
+      <Box sx={{ px: 3, pt: 2.5, pb: 2.25, flex: 1 }}>
+        <Stack direction="row" spacing={1.5} alignItems="flex-start">
+          {Icon ? (
+            <Box sx={{ width: 36, height: 36, borderRadius: SHELL_UI.radius, display: "grid", placeItems: "center",
+              bgcolor: `${iconColor}14`, color: iconColor, flexShrink: 0 }}>
+              <Icon sx={{ fontSize: 20 }} />
+            </Box>
+          ) : null}
+          <Typography sx={{ flex: 1, minWidth: 0, fontSize: 17, fontWeight: 600, lineHeight: 1.3, color: SHELL_UI.text,
+            display: "-webkit-box", overflow: "hidden", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}>
+            {tile.label}
+          </Typography>
+        </Stack>
+        {tile.desc ? (
+          <Typography sx={{ mt: 1.5, fontSize: 13.5, lineHeight: 1.55, color: "#40566b",
+            display: "-webkit-box", overflow: "hidden", WebkitBoxOrient: "vertical", WebkitLineClamp: 3 }}>
+            {tile.desc}
+          </Typography>
+        ) : null}
+      </Box>
+      {showDefaultFooter ? (
+        <Stack direction="row" alignItems="center" spacing={2}
+          sx={{ px: 3, py: 1.5, borderTop: `1px solid ${SHELL_UI.border}` }}>
+          <Typography noWrap sx={{ flex: 1, fontSize: 12.5, color: SHELL_UI.muted }}>{note}</Typography>
+          {tileActionable ? (
+            <Box component="span" sx={{ px: 2, py: 0.6, borderRadius: "3px", bgcolor: "#0879df", color: "#ffffff",
+              fontSize: 13, fontWeight: 600 }}>
+              Open
+            </Box>
+          ) : null}
+        </Stack>
+      ) : null}
+    </>
   );
 }
 

@@ -16,6 +16,7 @@ import WorkflowAssign from "../pages/workflowassign/WorkflowAssign";
 import Feedback from "../pages/feedback/Feedback";
 import NewEnquiryForm from "../pages/enquiries/NewEnquiryForm";
 import Rms from "../pages/rm/Rms";
+import RmsAdminLayout from "../pages/rm/admin/RmsAdminLayout";
 
 import EnterpriseExperienceLanding from
   "../pages/businessautomation/enterpriseexperiencebuilder/EnterpriseExperienceLanding";
@@ -142,6 +143,7 @@ EnterpriseExperienceBuilder: {
   MaterialRequest: { path: "/materialrequest", component: MaterialRequest, protected: true, moduleId: 6, moduleName: "RMS" },
   MatReqModal: { path: "/materialrequestmodal", component: MatReqModal, protected: true, moduleId: 6, moduleName: "RMS" },
   RmConfigLayout: { path: "/rmconfig/*", component: RmConfigLayout, protected: true, moduleId: 6, moduleName: "RMS" },
+  RmsAdmin: { path: "/rmsadmin/*", component: RmsAdminLayout, protected: true, moduleId: 6, moduleName: "RMS" },
   RegisterNew: { path: "/registernew", component: RegisterNew, protected: true, moduleId: 6, moduleName: "RMS" },
 
   Approvals: { path: "/approvals", component: Approvals, protected: true, moduleId: 9, moduleName: "Assignments" },

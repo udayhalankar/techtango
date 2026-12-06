@@ -21,8 +21,8 @@ import ProcessRequestModal from "../physicalrecords/ProcessRequestModal";
 import ProcessMaterialReqModal from "../physicalrecords/ProcessMaterialReqModal";
 
 
-const NAVBAR_H = 66;     // <-- set to your AppBar height
-const SIDENAV_W = 232;   // <-- keep in sync with LeftMenu width
+const NAVBAR_H = "var(--app-top-offset, 66px)"; // AppShell sets it; classic uses 66px     // <-- set to your AppBar height
+const SIDENAV_W = "var(--app-side-offset, 232px)";   // <-- keep in sync with LeftMenu width
 
 
 

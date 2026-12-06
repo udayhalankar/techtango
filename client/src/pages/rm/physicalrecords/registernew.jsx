@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import LeftMenu from "../../../components/rmsMenu/RmsMenu";
+import { useLayoutMode } from "../../../shell/layoutMode";
 import {
   Box, Grid, Card, CardContent, Typography, Button, TextField, Stack,
   Table, TableHead, TableRow, TableCell, TableBody, Checkbox,
@@ -430,6 +431,7 @@ function AssignToBoxModal({ open, onClose, selectedIds = [] }) {
    Main Page
    ======================================================================= */
 export default function RegisterNew() {
+  const { isShell } = useLayoutMode();
   const [q, setQ] = useState("");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -469,12 +471,14 @@ export default function RegisterNew() {
   };
 
   return (
-    <Grid container spacing={2}>
-      <Grid item xs={12} md={2} lg={2}>
-        <LeftMenu />
-      </Grid>
+    <Grid container spacing={2} sx={isShell ? { p: 3 } : undefined}>
+      {!isShell && (
+        <Grid item xs={12} md={2} lg={2}>
+          <LeftMenu />
+        </Grid>
+      )}
 
-      <Grid item xs={12} md={10} lg={10}>
+      <Grid item xs={12} md={isShell ? 12 : 10} lg={isShell ? 12 : 10}>
         <Typography variant="h6" sx={{ color: "#f0772c", mb: 2 }}>
           Physical Documents
         </Typography>

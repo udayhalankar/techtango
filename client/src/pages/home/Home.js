@@ -40,11 +40,14 @@ import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import WebAssetOutlinedIcon from "@mui/icons-material/WebAssetOutlined";
 
 import { getModuleIconByName } from "./moduleIcons";
+import HomeShellView from "./HomeShellView";
+import { useLayoutMode } from "../../shell/layoutMode";
 
 export default function Home() {
   const token = localStorage.getItem("token");
   const [firstname, setFirstname] = useState("");
   const { t } = useTranslation();
+  const { isShell } = useLayoutMode();
 
   const [homeInsights, setHomeInsights] = useState({
     directInbox: 0,
@@ -652,6 +655,28 @@ export default function Home() {
   // ---------------------------------------------------------------------------
   // RENDER
   // ---------------------------------------------------------------------------
+
+  // AppShell layout: same data, Control Center style (HomeShellView.jsx).
+  if (isShell) {
+    return (
+      <>
+        <HomeShellView
+          firstname={firstname}
+          workItems={workItems}
+          modules={visibleModules}
+          favoriteApps={favoriteApps}
+          homeInsights={homeInsights}
+          moduleRoute={(m) => (m.module_name === "Workflow Assignments" ? "/workflowassign" : m.route || "#")}
+          getModuleIcon={getModuleIconByName}
+          getPublishedApplicationUrl={getPublishedApplicationUrl}
+          removeFavorite={removeFavorite}
+          onAppClick={onAppClick}
+          onManage={() => setShowModal(true)}
+        />
+        {showModal && <ModuleModal onClose={() => setShowModal(false)} />}
+      </>
+    );
+  }
 
   return (
     <Box

@@ -30,7 +30,7 @@ function ResizableSidebar({ width, setWidth, children, min = 200, max = 380 }) {
   }, [setWidth, min, max]);
 
   return (
-    <Box sx={{ display: 'flex', height: '100%', minHeight: 'calc(100vh - 64px)' }}>
+    <Box sx={{ display: 'flex', height: '100%', minHeight: 'calc(100vh - var(--app-top-offset, 64px))' }}>
       <Box
         sx={{
           width,

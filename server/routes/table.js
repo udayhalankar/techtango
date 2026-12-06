@@ -4,6 +4,16 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { isAdminUser } = require('../middleware/requireAdmin');
+const {
+  isWritableColumn, isWriteBlockedTable, isAdminReadTable, stripSecrets, stripSecretsAll, isSecretColumn,
+} = require('../security/tableGuard');
+
+// Admin-only log tables are not readable by regular users through these routes.
+async function canRead(req, table) {
+  if (!isAdminReadTable(table)) return true;
+  return isAdminUser(req.user?.id ?? req.user?.userId);
+}
 
 const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 const isIdent = (x) => IDENT_RE.test(String(x || ''));
@@ -128,17 +138,19 @@ router.get('/data/:table', async (req, res) => {
     .filter(Boolean);
 
   try {
+    if (!(await canRead(req, table))) return res.status(403).json({ message: 'Administrator access required' });
     let cols = '*';
     if (fieldList.length) {
       for (const f of fieldList) {
         if (!isIdent(f)) return res.status(400).json({ message: `Invalid column: ${f}` });
+        if (isSecretColumn(f)) return res.status(403).json({ message: `Column not readable: ${f}` });
       }
       cols = fieldList.map((f) => `"${f}"`).join(', ');
     }
 
     const sql = `SELECT ${cols} FROM "${table}" ORDER BY 1 ASC LIMIT 500`;
     const { rows } = await pool.query(sql);
-    res.json(rows);
+    res.json(stripSecretsAll(rows));
   } catch (err) {
     console.error('GET /data/:table error', err);
     res.status(500).json({ message: 'Failed to fetch data' });
@@ -148,8 +160,6 @@ router.get('/data/:table', async (req, res) => {
 /** 5) Update one row
  *  PUT /api/tables/data/:table/:id  body: { changes }
  */
-// routes/table.js
-// routes/table.js
 router.put('/data/:table/:id', async (req, res, next) => {
   try {
     const { table, id } = req.params;
@@ -157,6 +167,9 @@ router.put('/data/:table/:id', async (req, res, next) => {
 
     if (!isIdent(table)) {
       return res.status(400).json({ message: 'Invalid table name' });
+    }
+    if (isWriteBlockedTable(table)) {
+      return res.status(403).json({ message: `Table "${table}" cannot be edited here` });
     }
 
     if (
@@ -192,7 +205,7 @@ router.put('/data/:table/:id', async (req, res, next) => {
     // Filter out protected fields and invalid identifiers
     const PROTECTED = new Set([primaryKey, 'created_at', 'created_by']);
     const entries = Object.entries(changes).filter(
-      ([k]) => isIdent(k) && allowedCols.has(k) && !PROTECTED.has(k)
+      ([k]) => isIdent(k) && allowedCols.has(k) && !PROTECTED.has(k) && isWritableColumn(k)
     );
 
     if (!entries.length) {
@@ -228,13 +241,12 @@ router.put('/data/:table/:id', async (req, res, next) => {
 
     
 
-    return res.json({ updated });
+    return res.json({ updated: stripSecrets(updated) });
   } catch (err) {
     console.error('PUT /data/:table/:id error', err);
     if (!res.headersSent) {
       return res.status(500).json({
         message: 'Failed to update row',
-        details: String(err?.message || err),
       });
     }
     return next(err);
@@ -353,6 +365,10 @@ router.get('/dataByWorkflow/:table/:workflowId', async (req, res) => {
       return res.status(400).json({ message: 'Invalid table name' });
     }
 
+    if (!(await canRead(req, table))) {
+      return res.status(403).json({ message: 'Administrator access required' });
+    }
+
     const sql = `
       SELECT *
       FROM "${table}"
@@ -366,7 +382,7 @@ router.get('/dataByWorkflow/:table/:workflowId', async (req, res) => {
       return res.status(404).json({ message: 'Row not found' });
     }
 
-    return res.json(rows[0]);
+    return res.json(stripSecrets(rows[0]));
   } catch (err) {
     console.error('GET /dataByWorkflow error', err);
     return res.status(500).json({

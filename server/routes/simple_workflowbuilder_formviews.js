@@ -45,12 +45,6 @@ module.exports = function simpleWorkflowbuilderFormViewsRouter() {
     `);
   }
 
-  // Simple ping
-  router.get('/__echo', async (req, res) => {
-    await ensureTable();
-    return res.json({ ok: true, at: Date.now() });
-  });
-
   // ---------------------------------------------------------------------------
   // 1) LIST views for a step
   // GET /api/simple_workflowbuilder_formviews?workflow_map_id=123&step_no=5

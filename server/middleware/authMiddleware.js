@@ -21,6 +21,11 @@ async function verifyToken(req, res, next) {
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
 
+    // Single-purpose tokens (e.g. password reset links) are not login sessions.
+    if (decoded && decoded.purpose) {
+      return res.status(401).json({ message: 'Invalid session token' });
+    }
+
     // --- normalize ids from common claim names ---
     const userId = Number(decoded.userId ?? decoded.id ?? decoded.sub ?? decoded.uid ?? NaN);
     let tenantId = Number(decoded.tenant_id ?? decoded.tenantId ?? decoded.tid ?? decoded.tenant ?? decoded.tenantid ?? NaN);

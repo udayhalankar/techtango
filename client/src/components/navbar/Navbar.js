@@ -11,6 +11,8 @@ import {
 
 import { AiFillSetting } from "react-icons/ai";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Menu } from "@mui/material";
+import { useLayoutSwitchItems } from "../../shell/LayoutSwitchMenu";
 
 const Navbar = () => {
   const location = useLocation();
@@ -23,6 +25,8 @@ const Navbar = () => {
 
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [settingsAnchor, setSettingsAnchor] = React.useState(null);
+  const layoutItems = useLayoutSwitchItems(() => setSettingsAnchor(null));
 
   const searchWrapperRef = React.useRef(null);
   const searchInputRef = React.useRef(null);
@@ -390,9 +394,21 @@ const Navbar = () => {
           className="navbar-icon-button"
           aria-label="Settings"
           title="Settings"
+          onClick={(e) => setSettingsAnchor(e.currentTarget)}
         >
           <AiFillSetting />
         </button>
+
+        <Menu
+          anchorEl={settingsAnchor}
+          open={Boolean(settingsAnchor)}
+          onClose={() => setSettingsAnchor(null)}
+          anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+          transformOrigin={{ vertical: "top", horizontal: "right" }}
+          slotProps={{ paper: { sx: { minWidth: 260, mt: 0.5 } } }}
+        >
+          {layoutItems}
+        </Menu>
 
         {/* EXISTING USER PICTURE */}
 

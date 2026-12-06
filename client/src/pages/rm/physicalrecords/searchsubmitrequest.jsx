@@ -11,8 +11,8 @@ import LeftMenu from "../physicalrecords/LeftMenu";
 import FileDetailsModal from "../physicalrecords/FileDetailsModal";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 
-const NAVBAR_H = 66;     // <-- set to your AppBar height
-const SIDENAV_W = 232;   // <-- keep in sync with LeftMenu width
+const NAVBAR_H = "var(--app-top-offset, 66px)"; // AppShell sets it; classic uses 66px     // <-- set to your AppBar height
+const SIDENAV_W = "var(--app-side-offset, 232px)";   // <-- keep in sync with LeftMenu width
 
 // row height tuning (feel free to tweak)
 const ROW_PY = 0.4;     // vertical padding (theme spacing units) ~3px

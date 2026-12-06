@@ -10,10 +10,14 @@ import ViewFormModal from './ViewFormModal';
 import ExperimentModal from './ExperimentModal';
 import SimpleModalWithCheckboxes from '../../components/SimpleModalWithCheckboxes';
 import api from '../../services/api';
+import { useLayoutMode } from '../../shell/layoutMode';
+import { AppCard, CardGrid, SearchPanel, Section, ShellPage, ShellPageHeader, SHELL_UI } from '../../shell/ui';
 
 const CARDS_PER_PAGE = 6;
 
 const ListFormViews = () => {
+  const { isShell } = useLayoutMode();
+  const perPage = isShell ? 8 : CARDS_PER_PAGE; // the shell grid has 4 columns
   const [forms, setForms] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
@@ -71,16 +75,121 @@ const ListFormViews = () => {
   const updateForms = filteredForms.filter((f) => (f.type || '').toLowerCase() === 'update');
 
   const paginate = (list) => {
-    const start = (currentPage - 1) * CARDS_PER_PAGE;
-    return list.slice(start, start + CARDS_PER_PAGE);
+    const start = (currentPage - 1) * perPage;
+    return list.slice(start, start + perPage);
     };
 
-  const totalPages = Math.max(1, Math.ceil(filteredForms.length / CARDS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(filteredForms.length / perPage));
 
   const handleOpenView = (form) => {
     setSelectedForm(form);
     setViewModalOpen(true);
   };
+
+  const modals = (
+    <>
+      {/* Create Form Modal (legacy builder) */}
+      <Dialog open={adminModalOpen} onClose={() => setAdminModalOpen(false)} fullScreen scroll="paper">
+        <DialogTitle>Create New Form</DialogTitle>
+        <DialogContent dividers>
+          <Box sx={{ p: 2 }}>
+            <FormBuilderModal />
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAdminModalOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* View Form Modal */}
+      <ViewFormModal
+        open={viewModalOpen}
+        onClose={() => setViewModalOpen(false)}
+        formConfig={selectedForm}
+      />
+
+      {/* Experimental builder */}
+      <ExperimentModal
+        open={showExperimentModal}
+        onClose={() => {
+          setShowExperimentModal(false);
+          fetchForms(); // refresh after save
+        }}
+      />
+
+      <SimpleModalWithCheckboxes
+        open={openCheckboxModal}
+        onClose={() => setOpenCheckboxModal(false)}
+      />
+    </>
+  );
+
+  // AppShell layout: light header, full-width search, catalogue cards.
+  if (isShell) {
+    const formCards = (list, prefix) => (
+      <CardGrid>
+        {paginate(list).map((form) => (
+          <AppCard
+            key={`${prefix}-${form.id}`}
+            title={form.template_name || `Form ${form.id}`}
+            code={`Form ${form.id}`}
+            status={form.type ? form.type.charAt(0).toUpperCase() + form.type.slice(1) : null}
+            statusTone={(form.type || '').toLowerCase() === 'master' ? 'info' : 'neutral'}
+            meta={[
+              { label: 'Database table', value: form.table_name || '—' },
+              { label: 'Type', value: form.type || '—' },
+            ]}
+            note={form.table_name ? `Writes to ${form.table_name}` : 'No table'}
+            actionLabel="Open"
+            onAction={() => handleOpenView(form)}
+          />
+        ))}
+      </CardGrid>
+    );
+    return (
+      <ShellPage>
+        <ShellPageHeader
+          eyebrow="Forms"
+          title="Enterprise Form Builder"
+          description="Master forms create records; update forms change existing ones."
+          actions={
+            <Button variant="contained" disableElevation onClick={() => setShowExperimentModal(true)}
+              sx={{ borderRadius: '3px', textTransform: 'none', fontWeight: 600 }}>
+              Create new form
+            </Button>
+          }
+        />
+        <SearchPanel value={searchTerm} onChange={setSearchTerm} placeholder="Search by form name, number, table or type" />
+        {err && <Alert severity="warning" sx={{ mb: 2.5 }}>{err}</Alert>}
+        {loading ? (
+          <Box display="flex" justifyContent="center" py={8}><CircularProgress /></Box>
+        ) : (
+          <>
+            {masterForms.length > 0 && (
+              <Section plain title="Master forms" subtitle={`${masterForms.length} form${masterForms.length === 1 ? '' : 's'}`}>
+                {formCards(masterForms, 'm')}
+              </Section>
+            )}
+            {updateForms.length > 0 && (
+              <Section plain title="Update forms" subtitle={`${updateForms.length} form${updateForms.length === 1 ? '' : 's'}`}>
+                {formCards(updateForms, 'u')}
+              </Section>
+            )}
+            {filteredForms.length === 0 && !err && (
+              <Typography sx={{ fontSize: 14, color: SHELL_UI.muted }}>No forms found.</Typography>
+            )}
+            {totalPages > 1 && (
+              <Box display="flex" justifyContent="flex-end">
+                <Pagination count={totalPages} page={currentPage} onChange={(_e, page) => setCurrentPage(page)}
+                  color="primary" shape="rounded" />
+              </Box>
+            )}
+          </>
+        )}
+        {modals}
+      </ShellPage>
+    );
+  }
 
   return (
     <Box p={4}>
@@ -187,39 +296,7 @@ const ListFormViews = () => {
         </>
       )}
 
-      {/* Create Form Modal (legacy builder) */}
-      <Dialog open={adminModalOpen} onClose={() => setAdminModalOpen(false)} fullScreen scroll="paper">
-        <DialogTitle>Create New Form</DialogTitle>
-        <DialogContent dividers>
-          <Box sx={{ p: 2 }}>
-            <FormBuilderModal />
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setAdminModalOpen(false)}>Close</Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* View Form Modal */}
-      <ViewFormModal
-        open={viewModalOpen}
-        onClose={() => setViewModalOpen(false)}
-        formConfig={selectedForm}
-      />
-
-      {/* Experimental builder */}
-      <ExperimentModal
-        open={showExperimentModal}
-        onClose={() => {
-          setShowExperimentModal(false);
-          fetchForms(); // refresh after save
-        }}
-      />
-
-      <SimpleModalWithCheckboxes
-        open={openCheckboxModal}
-        onClose={() => setOpenCheckboxModal(false)}
-      />
+      {modals}
     </Box>
   );
 };

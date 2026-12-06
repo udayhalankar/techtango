@@ -128,7 +128,7 @@ exports.handleUpload = async (req, res) => {
  */
 exports.smartUpload = async (req, res) => {
   console.log('[upload] files:', Array.isArray(req.files) ? req.files.map(f => f.originalname) : null);
-console.log('[upload] body:', req.body);
+console.log('[upload] body keys:', Object.keys(req.body || {}));
 
  
       if (!key || key.length !== 32) {

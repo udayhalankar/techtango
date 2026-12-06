@@ -627,7 +627,7 @@ export default function EnterpriseExperienceBuilder() {
       <Box
         sx={{
           minHeight:
-            "calc(100vh - 64px)",
+            "calc(100vh - var(--app-top-offset, 64px))",
 
           display:
             "grid",
@@ -668,7 +668,7 @@ export default function EnterpriseExperienceBuilder() {
       <Box
         sx={{
           minHeight:
-            "calc(100vh - 64px)",
+            "calc(100vh - var(--app-top-offset, 64px))",
 
           display:
             "grid",
@@ -743,7 +743,7 @@ export default function EnterpriseExperienceBuilder() {
           "100%",
 
         height:
-          "calc(100vh - 64px)",
+          "calc(100vh - var(--app-top-offset, 64px))",
 
         minHeight:
           600,

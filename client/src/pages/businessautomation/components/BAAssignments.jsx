@@ -40,6 +40,8 @@ import CommentOutlinedIcon from "@mui/icons-material/CommentOutlined";
 import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
 import api from "../../../services/api"; // adjust if different
 import { materializeLayout } from "../simple_workflowbuilder/components/simpleWorkflowFormLayouts";
+import { useLayoutMode } from "../../../shell/layoutMode";
+import { AppCard, CardGrid, SearchPanel, SegmentedTabs, ShellPage, ShellPageHeader, SHELL_UI } from "../../../shell/ui";
 
 
 
@@ -4779,7 +4781,45 @@ const execContainerStyle = isTerminateStep
 
 
 
+// AppShell view of an instance (AUGMIS Marketplace card).
+// Statuses are free text such as "STEP 5_completed" or "newstep2_rejected".
+function shellStatusTone(s) {
+  const k = String(s || "").toLowerCase();
+  if (/reject/.test(k)) return "bad";
+  if (/closed|approved|complete/.test(k)) return "good";
+  if (/progress|initiated|^new$/.test(k)) return "info";
+  return "warn";
+}
+
+function ShellInstanceCard({ item, onOpen }) {
+  const status = String(item?.wf_status || "New").replace(/_/g, " ");
+  const due = item?.step_due_date ? new Date(item.step_due_date) : null;
+  const closed = /^(closed|approved)$|reject/.test(String(item?.wf_status || "").toLowerCase());
+  const overdue = due && !Number.isNaN(due.getTime()) && due < new Date() && !closed;
+  return (
+    <AppCard
+      title={item?.workflow_map_name || item?.workflow_name || "Workflow"}
+      code={`#${item?.id ?? "—"}`}
+      status={status}
+      statusTone={shellStatusTone(item?.wf_status)}
+      meta={[
+        { label: "Step", value: item?.step_name || "—" },
+        { label: "Due date", value: fmt(item?.step_due_date) },
+        { label: "Date started", value: fmt(item?.date_created) },
+        { label: "Date assigned", value: fmt(item?.step_assigned_date) },
+        { label: "Assigned by", value: item?.assigned_by_name || item?.assigned_by || "—" },
+        { label: "Step performer", value: item?.step_performer_name || item?.step_performer_email || item?.step_performer || "—" },
+      ]}
+      note={overdue ? "Overdue" : due ? `Due ${fmt(item.step_due_date)}` : "No due date"}
+      noteColor={overdue ? "#a52a1f" : undefined}
+      actionLabel="Open"
+      onAction={() => onOpen?.(item)}
+    />
+  );
+}
+
 export default function BAAssignments() {
+  const { isShell } = useLayoutMode();
   const [box, setBox] = useState("inbox"); // inbox | outbox
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -4882,6 +4922,103 @@ export default function BAAssignments() {
     setPickedWorkflow(w);
     setPickerOpen(false);
     setInitiateOpen(true);
+  }
+
+  const dialogs = (
+    <>
+          <WorkflowPickerDialog
+            open={pickerOpen}
+            onClose={() => setPickerOpen(false)}
+            onPick={onPickWorkflow}
+          />
+
+          <InitiateFormDialog
+            open={initiateOpen}
+            onClose={(didCreate) => {
+              setInitiateOpen(false);
+              setPickedWorkflow(null);
+              if (didCreate) {
+                (async () => {
+                  try {
+                    const r = await api.get("/simple_workflow_instances", { params: { box } });
+                    setRows(Array.isArray(r.data) ? r.data : []);
+                  } catch {}
+                })();
+              }
+            }}
+            workflow={pickedWorkflow}
+          />
+
+          <InstanceExecuteDialog
+            open={instanceOpen}
+            instance={activeInstance}
+            isOutbox={box === "outbox"}
+            onClose={(changed) => {
+              setInstanceOpen(false);
+              setActiveInstance(null);
+              if (changed) {
+                (async () => {
+                  try {
+                    const r = await api.get("/simple_workflow_instances", { params: { box } });
+                    setRows(Array.isArray(r.data) ? r.data : []);
+                  } catch (e) {
+                    console.error("[assignments] refresh after instance close failed", e);
+                  }
+                })();
+              }
+            }}
+          />
+    </>
+  );
+
+  // AppShell layout: light header, full-width search, catalogue cards.
+  if (isShell) {
+    return (
+      <ShellPage>
+        <ShellPageHeader
+          eyebrow="Assignments"
+          title="Workflow Assignments"
+          description={box === "inbox" ? "Workflow steps waiting for you." : "Workflows you started or passed on."}
+          actions={
+            <SegmentedTabs
+              tabs={[
+                { key: "inbox", label: "Inbox", active: box === "inbox", onClick: () => setBox("inbox") },
+                { key: "outbox", label: "Outbox", active: box === "outbox", onClick: () => setBox("outbox") },
+              ]}
+            />
+          }
+        />
+        <SearchPanel
+          value={q}
+          onChange={setQ}
+          placeholder="Search by workflow, step, status, number or sender"
+          start={
+            <Button variant="contained" disableElevation startIcon={<AddIcon />} onClick={() => setPickerOpen(true)}
+              sx={{ borderRadius: "3px", textTransform: "none", fontWeight: 600, whiteSpace: "nowrap", height: 44, px: 2.5, flexShrink: 0 }}>
+              Start new workflow
+            </Button>
+          }
+        />
+        {loading ? (
+          <Typography sx={{ fontSize: 14, color: SHELL_UI.muted }}>Loading assignments…</Typography>
+        ) : paged.length === 0 ? (
+          <Typography sx={{ fontSize: 14, color: SHELL_UI.muted }}>
+            {q ? "No assignments match your search." : box === "inbox" ? "Nothing is waiting for you." : "Your outbox is empty."}
+          </Typography>
+        ) : (
+          <CardGrid>
+            {paged.map((item) => <ShellInstanceCard key={item.id} item={item} onOpen={openInstance} />)}
+          </CardGrid>
+        )}
+        {pageCount > 1 && (
+          <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 3 }}>
+            <Pagination color="primary" shape="rounded" count={pageCount} page={page} onChange={(_e, v) => setPage(v)}
+              showFirstButton showLastButton />
+          </Box>
+        )}
+        {dialogs}
+      </ShellPage>
+    );
   }
 
   return (
@@ -4997,48 +5134,7 @@ export default function BAAssignments() {
             />
           </Box>
 
-          <WorkflowPickerDialog
-            open={pickerOpen}
-            onClose={() => setPickerOpen(false)}
-            onPick={onPickWorkflow}
-          />
-
-          <InitiateFormDialog
-            open={initiateOpen}
-            onClose={(didCreate) => {
-              setInitiateOpen(false);
-              setPickedWorkflow(null);
-              if (didCreate) {
-                (async () => {
-                  try {
-                    const r = await api.get("/simple_workflow_instances", { params: { box } });
-                    setRows(Array.isArray(r.data) ? r.data : []);
-                  } catch {}
-                })();
-              }
-            }}
-            workflow={pickedWorkflow}
-          />
-
-          <InstanceExecuteDialog
-            open={instanceOpen}
-            instance={activeInstance}
-            isOutbox={box === "outbox"}
-            onClose={(changed) => {
-              setInstanceOpen(false);
-              setActiveInstance(null);
-              if (changed) {
-                (async () => {
-                  try {
-                    const r = await api.get("/simple_workflow_instances", { params: { box } });
-                    setRows(Array.isArray(r.data) ? r.data : []);
-                  } catch (e) {
-                    console.error("[assignments] refresh after instance close failed", e);
-                  }
-                })();
-              }
-            }}
-          />
+          {dialogs}
         </Box>
       </Container>
     </Box>

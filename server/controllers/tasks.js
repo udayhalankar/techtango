@@ -115,6 +115,7 @@ exports.completeTaskAndAdvance = async (req, res) => {
 
     // create tasks for each actionable
     const createdTasks = [];
+    let next = null;
     for (const n of nextNodes) {
       const assigned = n.config?.assigned_user_id ?? null;
       const { rows: [nt] } = await client.query(
@@ -123,6 +124,11 @@ exports.completeTaskAndAdvance = async (req, res) => {
         [task.instance_id, n.id, assigned, {}]
       );
       createdTasks.push(nt.id);
+      // Hand the next form back to the caller when the current user is its assignee.
+      const formId = n.config?.form_id ?? n.config?.formId ?? null;
+      if (!next && formId && String(assigned ?? '') === String(req.user?.id ?? '')) {
+        next = { taskId: nt.id, formId };
+      }
     }
 
     try {
@@ -140,7 +146,7 @@ exports.completeTaskAndAdvance = async (req, res) => {
 }
 
     await client.query('COMMIT');
-    return res.json({ ok: true, completedTaskId: taskId, createdTasks });
+    return res.json({ ok: true, completedTaskId: taskId, createdTasks, instanceId: task.instance_id, next });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('completeTaskAndAdvance error:', err);

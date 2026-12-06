@@ -11,8 +11,8 @@ import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import LeftMenu from "../../../components/rmsMenu/RmsMenu";
 
 
-const NAVBAR_H = 66;           // keep in sync with your layout
-const SIDENAV_W = 232;
+const NAVBAR_H = "var(--app-top-offset, 66px)"; // AppShell sets it; classic uses 66px           // keep in sync with your layout
+const SIDENAV_W = "var(--app-side-offset, 232px)";
 
 const CARDS = [
   { key: "File ID Request", title: "File ID Request", subtitle: "Submit Request for File ID Stickers", Icon: InsertDriveFileOutlinedIcon },

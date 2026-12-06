@@ -44,7 +44,7 @@ import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline"
 const TABS = ["Templates", "Forms Views", "Report Views", "Create Query", "Chart Views"];
 
 // Layout constants — mirror processservicerequest
-const NAVBAR_H = 66;         // height of your top AppBar
+const NAVBAR_H = "var(--app-top-offset, 66px)";         // height of your top AppBar
 const SIDENAV_W = 232;       // width of the fixed left panel
 
 // Compact table paddings (like processservicerequest)

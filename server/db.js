@@ -16,11 +16,10 @@ console.log('[pg-config]', {
   port: cfg.port,
   user: cfg.user,
   database: cfg.database,
-  pw_len: (cfg.password || '').length,
+  hasPassword: !!cfg.password,
   ssl: cfg.ssl,
 });
 
-console.log('[pg-config b64]', Buffer.from(cfg.password || '').toString('base64'));
 
 module.exports = new Pool(cfg);
 

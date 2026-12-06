@@ -74,8 +74,11 @@ function isAllowedDevOrigin(origin) {
 }
 
 const corsOptions = {
-  origin(origin, callback) {
-    if (!origin) return callback(null, true);
+  origin(rawOrigin, callback) {
+    if (!rawOrigin) return callback(null, true);
+    // The CRA dev proxy sends "http://localhost:5000/" (trailing slash); a real
+    // Origin header never has a path, so drop a trailing slash before matching.
+    const origin = String(rawOrigin).replace(/\/$/, '');
     if (allowedOrigins.includes(origin)) return callback(null, true);
     if (process.env.NODE_ENV !== 'production' && isAllowedDevOrigin(origin)) {
       return callback(null, true);
@@ -137,18 +140,10 @@ app.use((req, _res, next) => {
 });
 
 
-// app.get('/api/simple_workflowbuilder/__echo', (req, res) => {
-//   console.log('[SWB __echo] ok auth=', !!req.headers.authorization);
-//   res.json({ ok: true, at: Date.now() });
-// });
-
-
 // ───────────────────────────────────────────────────────────────────────────────
-// 5) Health & diagnostics (PUBLIC and BEFORE auth gate)
+// 5) Health check (PUBLIC and BEFORE auth gate)
 app.use('/api/health', require('./routes/health'));
 app.get('/health', (_req, res) => res.send('OK'));
-app.use('/api/db', require('./routes/dbdiag'));
-app.use('/api/db', require('./routes/dbcolumns'));
 
 // ───────────────────────────────────────────────────────────────────────────────
 // 6) Route helpers
@@ -177,7 +172,6 @@ const tablesRouter          = getRouter(require('./routes/table'),           'ta
 const templateRoute         = getRouter(require('./routes/template'),        'template');
 const uploadRoutes          = getRouter(require('./routes/upload'),          'upload');
 const formRoutes            = getRouter(require('./routes/forms'),           'forms');
-const formviewsRoutes       = getRouter(require('./routes/formViews'),       'formviews');
 const chowkidarRoutes       = getRouter(require('./routes/chowkidar'),       'chowkidar');
 const formdataRoutes        = getRouter(require('./routes/formdata'),        'formdata');
 const tableConfigsRoutes    = getRouter(require('./routes/tableConfigs'),    'tableConfigs');
@@ -201,23 +195,24 @@ const aiAppBuilderRoutes = require('./routes/aiappbuilder');
 
 // AI Simple Application Builder
 const aiSimpleAppBuilderRoutes = require('./routes/aiSimpleAppBuilderRoutes');
-//const swbRoutes             = getRouter(require('./routes/simple_workflowbuilder'), 'simple_workflowbuilder');
-//const swbStepsRoutes        = getRouter(require('./routes/simple_workflowbuilder_steps'), 'simple_workflowbuilder_steps');
 const swfiRoutes            = getRouter(require('./routes/simple_workflow_instances'), 'simple_workflow_instances');
 // header routes (list/create/get/delete)
 const swbHeaderRoutes = require('./routes/simple_workflowbuilder');
 // step routes (list/bulk/patch)
 const swbStepRoutes   = require('./routes/simple_workflowbuilder_steps');
 const tableRows = require("./routes/tableRows");
-// server/index.js or wherever you configure routes
 const approvalFilesRouter = require('./routes/approvalFiles');
 const simpleWorkflowbuilderFormViewsRouter = require('./routes/simple_workflowbuilder_formviews');
 const simpleWorkflowMapViewsRouter = require('./routes/simple_workflowmap_views');
+const tasksRoutes            = require('./routes/tasks');
+const dbSettingsRoutes       = require('./routes/db-settings');
+const emailPdfRouter         = require('./routes/email_pdf');
+const rmsAdminRoutes         = require('./physicalrecords/rmsadmin/routes');
 
 
 
 // ───────────────────────────────────────────────────────────────────────────────
-// 7) Targeted TRACE + per-route timeout for /auth/login (diagnostics)
+// 7) Per-route timeout + trace for /auth/login (never logs the request body)
 app.use('/api/auth/login', (req, res, next) => {
   console.log(`[TRACE] /api/auth/login ENTER ${req.method} @ ${new Date().toISOString()}`);
   res.setTimeout(12_000, () => {
@@ -232,36 +227,11 @@ app.use('/api/auth/login', (req, res, next) => {
   next();
 });
 
-// Optional: quick echo to prove pipeline (comment out after debugging)
-// app.post('/api/auth/login', (req, res) => res.json({ echo: req.body, ok: true }));
-
-// Small one-off logger BEFORE mounting authRoutes
-app.post('/api/auth/login', (req, _res, next) => {
-  console.log('[LOGIN] INCOMING', { contentType: req.headers['content-type'], body: req.body });
-  next();
-});
-
-app.post('/api/simple_workflowbuilder/__echo', (req, res) => {
-  console.log('[SWB:__echo]', req.body);
-  res.json({ ok: true, got: req.body });
-});
-
 // ───────────────────────────────────────────────────────────────────────────────
-// 8) PUBLIC routes (NO TOKEN) — mount BEFORE auth gate
-if (authRoutes)         app.use('/api/auth', authRoutes);          // login lives here
-if (chowkidarRoutes)    app.use('/api/chowkidar', chowkidarRoutes);
-app.use('/api/catalog', require('./routes/catalog'));
-if (templatesRoute)     app.use('/api/templates', templatesRoute);
-if (templateRoute)      app.use('/api/template', templateRoute);
-if (tablesRouter)       app.use('/api/tables', tablesRouter);
-if (dbmetaRoutes)       app.use('/api/db', dbmetaRoutes);
-if (chartConfigsRoutes) app.use('/api/chart-configs', chartConfigsRoutes);
-if (seqRoutes)          app.use('/api/seq', seqRoutes); // sequelize demo/health
-app.use('/api/dashboardbuilder', dashboardBuilderRoutes);
-app.use('/api/dashboardwidgets', dashboardWidgetsRoutes);
-app.use('/api/dashboardlayouts', dashboardLayoutsRoutes);
+// 8) PUBLIC routes (NO TOKEN) — only login/registration/password reset.
+// Everything else is mounted after the auth gate in section 11.
+if (authRoutes)         app.use('/api/auth', authRoutes);
 
-// 9) Rate limit for all /api
 // 9) Rate limit for all /api (but skip some internal-heavy endpoints)
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -310,20 +280,12 @@ const { tenantContext } = require('./middleware/tenantContext');
 
 
 
+// Only /api/auth/* and /api/health stay public. Match whole path segments so
+// a route such as /api/authors could never slip through.
+const PUBLIC_API_PREFIXES = ['/auth', '/health'];
 app.use('/api', (req, res, next) => {
   const p = req.path || '';
-  if (
-    p.startsWith('/auth') ||
-    p.startsWith('/health') ||
-    p.startsWith('/chowkidar') ||
-    p.startsWith('/catalog') ||
-    p.startsWith('/tables') ||
-    p.startsWith('/template') ||
-    p.startsWith('/templates') ||
-    p.startsWith('/db') ||
-    p.startsWith('/chart-configs') ||
-    p.startsWith('/seq')
-  ) return next();
+  if (PUBLIC_API_PREFIXES.some((pre) => p === pre || p.startsWith(`${pre}/`))) return next();
   return verifyToken(req, res, next);
 });
 
@@ -332,6 +294,26 @@ app.use('/api', (req, res, next) => {
 app.use('/api', tenantContext({ requireTenant: false, allowAdminBypass: true }));
 
 // 11) PROTECTED routes (will verify token and check subscription)
+// Schema, catalog, templates, charts and dashboards (previously public).
+app.use('/api/db', require('./routes/dbdiag'));     // /diag is admin-only
+app.use('/api/db', require('./routes/dbcolumns'));
+if (dbmetaRoutes)       app.use('/api/db', dbmetaRoutes);
+if (chowkidarRoutes)    app.use('/api/chowkidar', chowkidarRoutes);
+app.use('/api/catalog', require('./routes/catalog'));
+if (templatesRoute)     app.use('/api/templates', templatesRoute);
+if (templateRoute)      app.use('/api/template', templateRoute);
+if (tablesRouter)       app.use('/api/tables', tablesRouter);
+if (chartConfigsRoutes) app.use('/api/chart-configs', chartConfigsRoutes);
+if (seqRoutes)          app.use('/api/seq', seqRoutes); // sequelize demo/health
+app.use('/api/dashboardbuilder', dashboardBuilderRoutes);
+app.use('/api/dashboardwidgets', dashboardWidgetsRoutes);
+app.use('/api/dashboardlayouts', dashboardLayoutsRoutes);
+
+// Admin tools and email
+app.use('/api/admin/db-settings', dbSettingsRoutes); // admin-only inside
+app.use('/api/email_pdf', emailPdfRouter());
+
+// RMS
 app.use("/api/physicalrecords", checkSubscription('RMS'), require("./physicalrecords/routes"));
 app.use("/api/rmrequest", checkSubscription('RMS'), require("./physicalrecords/rmrequest/routes"));
 app.use("/api/rmteam", verifyToken, checkSubscription('RMS'), require("./physicalrecords/rmteam/routes"));
@@ -340,27 +322,18 @@ app.use('/api/rm/register', verifyToken, checkSubscription('RMS'), registerRoute
 app.use('/api/rmconfig', verifyToken, checkSubscription('RMS'), rmConfigRouter);
 app.use('/api/rm', verifyToken, checkSubscription('RMS'), rmUiRouter);
 app.use("/api/processing", checkSubscription('RMS'), require("./physicalrecords/processing/routes"));
-// 🟢 SWB mounts (only once; after the auth gate so they require a token)
+app.use('/api/rmsadmin', checkSubscription('RMS'), rmsAdminRoutes);
+
+// Simple workflow builder
 app.use('/api/simple_workflowbuilder', swbHeaderRoutes);
-app.use('/api/simple_workflowbuilder/steps', swbStepRoutes()); // ✅ invoke it
-app.get('/api/simple_workflowbuilder/__echo', (req,res)=>res.json({ok:true,at:Date.now()}));
+app.use('/api/simple_workflowbuilder/steps', swbStepRoutes());
+// /api/table is shared by two routers with different paths:
+//   tableRows    -> /rows/:table (insert/update)
+//   tablesRouter -> /list, /columns/:table, ... (mounted below with the BA subscription check)
 app.use("/api/table", tableRows);
-app.use('/api/upload', require('./routes/upload'));
 app.use('/api/approval_files', approvalFilesRouter);
 app.use('/api/simple_workflowbuilder_formviews',simpleWorkflowbuilderFormViewsRouter());
 app.use('/api/simple_workflowmap_views', simpleWorkflowMapViewsRouter());
-// app.use("/api/physicalrecords", require("./physicalrecords/routes"));
-// app.use("/api/rmrequest", require("./physicalrecords/rmrequest/routes"));
-// // AFTER: app.use('/api', verifyToken) ...
-// app.use("/api/rmteam", verifyToken, require("./physicalrecords/rmteam/routes"));
-// app.use("/api/rmassignments", verifyToken, require("./physicalrecords/rmassignments/routes"));
-// app.use('/api/rm/register', verifyToken, registerRoutes);
-// //app.use("/api/rm/register", require("./physicalrecords/registerfile/routes")); // adjust path if needed
-// app.use('/api/rmconfig', verifyToken, rmConfigRouter);
-// //app.use("/api/rmconfig", require("./physicalrecords/rmconfig/routes"));
-// app.use('/api/rm', verifyToken, rmUiRouter);
-// //app.use("/api/rm", require("./rm/rm")); // <— matches your UI endpoints
-// app.use("/api/processing", require("./physicalrecords/processing/routes"));
 
 const BA = 'Business Automation';
 if (subscriptionRoutes) app.use('/api/subscription', subscriptionRoutes);
@@ -368,12 +341,12 @@ if (uploadRoutes)       app.use('/api/upload', uploadRoutes);
 if (usersRoutes)        app.use('/api/users', usersRoutes);
 if (enquiriesRoute)     app.use('/api/enquiries',  checkSubscription('Enquiries'), enquiriesRoute);
 if (approvalsRoutes)    app.use('/api/approvals',  checkSubscription('Assignments'), approvalsRoutes);
+app.use('/api/workflows/tasks', tasksRoutes); // before /api/workflows so it is never shadowed
 if (workflowsRoute)     app.use('/api/workflows',  workflowsRoute);
 
 if (formRoutes)         app.use('/api/formconfig',    checkSubscription(BA),     formRoutes);
 if (tablesRouter)       app.use('/api/table',         checkSubscription(BA),     tablesRouter);
 if (formViewsRoute)     app.use('/api/form-views',    checkSubscription(BA),     formViewsRoute);
-if (formviewsRoutes)    app.use('/api/formviews',     checkSubscription(BA),     formviewsRoutes);
 if (formdataRoutes)     app.use('/api/formdata',      checkSubscription(BA), formdataRoutes);
 if (tableConfigsRoutes) app.use('/api/table-configs', checkSubscription(BA), tableConfigsRoutes);
 if (formConfigsRoutes)  app.use('/api/form-configs',  checkSubscription(BA), formConfigsRoutes);
@@ -383,15 +356,7 @@ if (experienceBuilderRoutes) app.use('/api/experiencebuilder', experienceBuilder
 if (experienceLayoutsRoutes) app.use('/api/experiencelayouts', experienceLayoutsRoutes);
 if (experienceBuilderAiRoutes) app.use('/api/experiencebuilder-ai', verifyToken, checkSubscription(BA), experienceBuilderAiRoutes);
 if (aiAppBuilderRoutes) app.use('/api/aiappbuilder', aiAppBuilderRoutes);
-if (aiSimpleAppBuilderRoutes) {app.use('/api/aiappbuilder-simple', aiSimpleAppBuilderRoutes);
-  
-}
-// simple workflow header routes (list/create/delete/etc)
-//if (swbRoutes)      app.use('/api/simple_workflowbuilder', swbRoutes);
-
-// steps live under a child path; mount them at /steps
-// and adjust the router to define routes relative to /steps
-//if (swbStepsRoutes) app.use('/api/simple_workflowbuilder/steps', swbStepsRoutes);
+if (aiSimpleAppBuilderRoutes) app.use('/api/aiappbuilder-simple', aiSimpleAppBuilderRoutes);
 if (swfiRoutes) app.use('/api/simple_workflow_instances', swfiRoutes());
 
 
@@ -425,8 +390,12 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ ok: false, error: err.message || "Server error" });
 });
 
-// 14) Start server
+// 14) Start server (tests set SERVER_NO_LISTEN=1 and listen on a free port themselves)
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => {
-  console.log(`🚀 Server listening on port ${PORT}`);
-});
+if (process.env.SERVER_NO_LISTEN !== '1') {
+  server.listen(PORT, () => {
+    console.log(`🚀 Server listening on port ${PORT}`);
+  });
+}
+
+module.exports = { app, server };

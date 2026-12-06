@@ -2,8 +2,25 @@
 const express = require("express");
 const router = express.Router();
 const pool = require('../db');
+const { isWritableColumn, isWriteBlockedTable } = require('../security/tableGuard');
 
-function sqlIdent(name) { return name.replace(/"/g, '""'); } // naive sanitize
+const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const isIdent = (x) => IDENT_RE.test(String(x || ''));
+
+function sqlIdent(name) { return name.replace(/"/g, '""'); }
+
+// Rejects table names that are not plain identifiers or that generic routes may not write.
+function rejectTable(rawTable, res) {
+  if (!isIdent(rawTable)) {
+    res.status(400).json({ error: 'Invalid table name' });
+    return true;
+  }
+  if (isWriteBlockedTable(rawTable)) {
+    res.status(403).json({ error: `Table "${rawTable}" cannot be edited here` });
+    return true;
+  }
+  return false;
+}
 
 // Query column names + PostgreSQL data_type for a public table
 async function getColumnTypes(table) {
@@ -67,28 +84,14 @@ function coerceByType(value, type) {
 }
 
 
-// Keep only keys that exist in the table (case-insensitive)
-// function filterToKnownColumns(obj, typeMap) {
-//   const out = {};
-//   for (const [k, v] of Object.entries(obj || {})) {
-//     const lc = String(k).toLowerCase();
-
-//     // 🚫 skip workflow-only columns
-//     if (RESERVED_WF_COLUMNS.has(lc)) continue;
-
-//     if (typeMap.has(lc)) {
-//       out[k] = coerceByType(v, typeMap.get(lc));
-//     }
-//   }
-//   return out;
-// }
-
+// Keep only keys that exist in the table (case-insensitive) and may be written.
 function filterToKnownColumns(obj, typeMap) {
   const out = {};
   for (const [k, v] of Object.entries(obj || {})) {
     const lc = String(k).toLowerCase();
 
     if (RESERVED_WF_COLUMNS.has(lc)) continue;
+    if (!isWritableColumn(lc)) continue;
 
     if (typeMap.has(lc)) {
       // ✅ store under the DB column name (lowercase) so it matches the table
@@ -114,15 +117,11 @@ const RESERVED_WF_COLUMNS = new Set([
 router.post("/rows/:table", async (req, res) => {
   try {
     const rawTable = req.params.table;        // e.g. "custwf_sample_workflow"
+    if (rejectTable(rawTable, res)) return;
     const table = sqlIdent(rawTable);        // quoted identifier
 
-    console.log("POST /db/rows body for", rawTable, req.body);
-
     const typeMap = await getColumnTypes(rawTable);
-    console.log("typeMap keys:", Array.from(typeMap.keys()));
-    
     const clean = filterToKnownColumns(req.body || {}, typeMap);
-    console.log("clean keys after filter:", Object.keys(clean));
 
     const cols = Object.keys(clean);
     if (!cols.length) {
@@ -157,6 +156,7 @@ router.post("/rows/:table", async (req, res) => {
 router.put("/rows/:table/:id", async (req, res) => {
   try {
     const rawTable = req.params.table;
+    if (rejectTable(rawTable, res)) return;
     const table = sqlIdent(rawTable);
     const id = req.params.id;
 
@@ -177,29 +177,6 @@ router.put("/rows/:table/:id", async (req, res) => {
   } catch (e) {
     console.error("PUT /db/rows failed:", e);
     res.status(400).json({ error: e.message });
-  }
-});
-
-
-
-router.post("/table/rows/:table", async (req, res) => {
-  try {
-    const table = req.params.table;
-    const values = req.body?.values ?? req.body ?? {};
-    if (!table) return res.status(400).json({ error: "Missing table" });
-    if (!values || typeof values !== "object")
-      return res.status(400).json({ error: "Missing values" });
-
-    const cols = Object.keys(values).map((c) => `"${c}"`);
-    const params = Object.values(values);
-    const placeholders = params.map((_, i) => `$${i + 1}`);
-    const sql = `INSERT INTO "${table}" (${cols.join(",")}) VALUES (${placeholders.join(",")}) RETURNING id;`;
-
-    const out = await db.query(sql, params);
-    return res.json({ id: out.rows?.[0]?.id, row: out.rows?.[0] });
-  } catch (e) {
-    console.error(e);
-    return res.status(500).json({ error: e.message });
   }
 });
 

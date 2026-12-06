@@ -121,8 +121,8 @@ export default function RMConfiguration() {
 const nav = useNavigate();
 const go = (key) => nav(`/rmconfig/${key}`);
 
-const NAVBAR_H = 66;
-const SIDENAV_W = 232;
+const NAVBAR_H = "var(--app-top-offset, 66px)"; // AppShell sets it; classic uses 66px
+const SIDENAV_W = "var(--app-side-offset, 232px)";
   return (
     <Box sx={{ display: "flex" }}>
        {/* <LeftMenu width={SIDENAV_W} offsetTop={NAVBAR_H} /> */}

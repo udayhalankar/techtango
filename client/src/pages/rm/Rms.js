@@ -38,6 +38,18 @@ import {
   MdSettings          // RM Configuration
 } from "react-icons/md";
 import "./rms.scss";
+import { useLayoutMode } from "../../shell/layoutMode";
+import { AppCard, CardGrid, ShellPage, ShellPageHeader } from "../../shell/ui";
+
+// Used by the AppShell view (catalogue cards).
+const RMS_TOOLS = [
+  { to: "/registernew", Icon: MdPostAdd, label: "Register New File", desc: "Record a new physical file and assign it to a box." },
+  { to: "/submitrequest", Icon: MdManageSearch, label: "Search & Submit Request", desc: "Find files and boxes, then request retrieval, refiling or delivery." },
+  { to: "/processrequest", Icon: MdAssignmentTurnedIn, label: "Process Request", desc: "Work through submitted requests and assign their tasks." },
+  { to: "/materialrequest", Icon: MdInventory2, label: "Material Request", desc: "Order boxes, labels and other storage material." },
+  { to: "/rcassignments", Icon: MdAssignment, label: "RC Assignments", desc: "Tasks assigned to the records centre team." },
+  { to: "/rmconfig", Icon: MdSettings, label: "RM Configuration", desc: "Locations, storage units, request types and other settings." },
+];
 
 const Tile = ({ to, Icon, label }) => (
   <Link to={to} className="rms-tile" aria-label={label}>
@@ -49,6 +61,23 @@ const Tile = ({ to, Icon, label }) => (
 );
 
 export default function Rms() {
+  const { isShell } = useLayoutMode();
+  if (isShell) {
+    return (
+      <ShellPage>
+        <ShellPageHeader
+          eyebrow="RMS"
+          title="Physical Records Management"
+          description="Register files, raise and process requests, and manage the records centre."
+        />
+        <CardGrid>
+          {RMS_TOOLS.map(({ to, Icon, label, desc }) => (
+            <AppCard key={to} icon={<Icon />} title={label} description={desc} note={to} actionLabel="Open" to={to} />
+          ))}
+        </CardGrid>
+      </ShellPage>
+    );
+  }
   return (
     <div className="rms-wrap">
       <h1 className="rms-title">Physical Records Management</h1>

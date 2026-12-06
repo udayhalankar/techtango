@@ -3,9 +3,15 @@ import React from "react";
 import Navbar from "./navbar/Navbar";
 import Footer from "./footer/Footer";
 import { Outlet, useLocation } from "react-router-dom";
+import AppShell from "../shell/AppShell";
+import { useLayoutMode } from "../shell/layoutMode";
 
+// Two chromes for signed-in pages. "classic" is the original Navbar + Footer,
+// kept exactly as it was; "shell" is the AppShell (shell/AppShell.jsx). Users
+// switch from the settings menu in either one (see shell/layoutMode.js).
 export default function Layout() {
   const location = useLocation();
+  const { isShell } = useLayoutMode();
   const params = new URLSearchParams(location.search || "");
   const embedded = params.get("embedded") === "1";
   const preview = params.get("preview") === "1";
@@ -14,6 +20,9 @@ export default function Layout() {
 
   if (embedded || preview || standalonePublishedExperiencePage) {
     return <Outlet />;
+  }
+  if (isShell) {
+    return <AppShell />;
   }
   return (
     <div className="app-shell" style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
@@ -25,32 +34,3 @@ export default function Layout() {
     </div>
   );
 }
-
-
-
-// import { Outlet, Link } from "react-router-dom";
-// import Users from '../pages/users/Users'; // ✅ Make sure this import is correct
-
-// const Layout = () => {
-//   return (
-//     <>
-//       <nav>
-//         <ul>
-//           <li>
-//             <Link to="/">Home</Link>
-//           </li>
-//           <li>
-//             <Link to="/Bpm">BPM</Link>
-//           </li>
-//           <li>
-//             <Link to="/Users">USERS</Link>
-//           </li>
-//         </ul>
-//       </nav>
-
-//       <Outlet />
-//     </>
-//   )
-// };
-
-// export default Layout;

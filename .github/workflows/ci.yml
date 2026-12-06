@@ -32,12 +32,17 @@ jobs:
     - name: ✅ Run server tests
       run: |
         cd server
-        npm test || echo "No tests found"
+        npm test
 
     - name: 🔄 Install dependencies (client)
       run: |
         cd client
         npm install
+
+    - name: ✅ Run client tests
+      run: |
+        cd client
+        npm run test:ci
 
     - name: ✅ Run client build
       run: |

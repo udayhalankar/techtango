@@ -13,8 +13,8 @@ import BuildIcon from "@mui/icons-material/Build"; // Completed (finish wrench)
 import LeftMenu from "../physicalrecords/LeftMenu";
 import { useLocation, useNavigate } from "react-router-dom";
 
-const NAVBAR_H = 66;
-const SIDENAV_W = 232;
+const NAVBAR_H = "var(--app-top-offset, 66px)"; // AppShell sets it; classic uses 66px
+const SIDENAV_W = "var(--app-side-offset, 232px)";
 const ROW_PY = 0.4;
 const CELL_PX = 1;
 const HEADER_PY = 0.6;
