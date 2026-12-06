@@ -113,6 +113,7 @@ Signed-in pages can use either chrome. **AppShell** (new, the default) lives in 
 - **Page styles in AppShell** (AUGMIS console look), from the shared parts in `shell/ui.jsx`:
   - **Home** renders `pages/home/HomeShellView.jsx`: a KPI strip, and Marketplace-style application and favourite cards.
   - **Workflow Assignments, Forms and RMS home** have shell views in the same files (`BAAssignments.jsx`, `ListFormViews.js`, `pages/rm/Rms.js`).
+  - **Manage applications** (Home) opens `pages/home/ModuleModalShell.jsx` in shell mode: search, All/Subscribed/Available filter, errors shown in the dialog, and a confirm step before cancelling. Home refetches its modules after a change. Classic still uses `ModuleModal.js`.
   - **The 12 pages built on `components/ModuleTileGrid.jsx`** have a light page header in place of the dark banner, a full-width search box, and catalogue tiles.
   - **Cards in the shell workspace** get 2px corners.
   - **Classic renders all of these as before.**

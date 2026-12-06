@@ -1,8 +1,9 @@
 // src/pages/home/Home.js
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ModuleModal from "./ModuleModal";
+import ModuleModalShell from "./ModuleModalShell";
 import "./home.scss";
 import api from "../../services/api";
 import { jwtDecode } from "jwt-decode";
@@ -81,16 +82,21 @@ export default function Home() {
   // SUBSCRIBED MODULES
   // ---------------------------------------------------------------------------
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await api.get("/subscription/subscriptions");
-        setModules(Array.isArray(res.data) ? res.data : []);
-      } catch (err) {
-        console.error("Failed to fetch subscriptions", err);
-      }
-    })();
+  const loadSubscriptions = useCallback(async () => {
+    try {
+      const res = await api.get("/subscription/subscriptions");
+      const rows = Array.isArray(res.data) ? res.data : [];
+      setModules(rows);
+      // The shell's module tabs read this cache.
+      try { localStorage.setItem("subscriptions", JSON.stringify(rows)); } catch (_) {}
+    } catch (err) {
+      console.error("Failed to fetch subscriptions", err);
+    }
   }, []);
+
+  useEffect(() => {
+    loadSubscriptions();
+  }, [loadSubscriptions]);
 
 
   // ---------------------------------------------------------------------------
@@ -673,7 +679,7 @@ export default function Home() {
           onAppClick={onAppClick}
           onManage={() => setShowModal(true)}
         />
-        {showModal && <ModuleModal onClose={() => setShowModal(false)} />}
+        {showModal && <ModuleModalShell onClose={() => setShowModal(false)} onChanged={loadSubscriptions} />}
       </>
     );
   }

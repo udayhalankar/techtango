@@ -5,8 +5,21 @@ require('dotenv').config();
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
-// Optional in-memory session store (not persistent across restarts)
+// Optional in-memory session store (not persistent across restarts).
+// Keys are "<userId>:<token iat>", one per sign-in.
 const sessionStore = {};
+const INACTIVITY_LIMIT = 59 * 60 * 1000; // 59 minutes
+
+// Drop sessions idle past the limit, at most once a minute, so the store
+// does not grow with every login.
+let lastPrune = 0;
+function pruneSessions(now) {
+  if (now - lastPrune < 60 * 1000) return;
+  lastPrune = now;
+  for (const [key, s] of Object.entries(sessionStore)) {
+    if (now - s.lastActivity > INACTIVITY_LIMIT) delete sessionStore[key];
+  }
+}
 
 
 async function verifyToken(req, res, next) {
@@ -30,16 +43,20 @@ async function verifyToken(req, res, next) {
     const userId = Number(decoded.userId ?? decoded.id ?? decoded.sub ?? decoded.uid ?? NaN);
     let tenantId = Number(decoded.tenant_id ?? decoded.tenantId ?? decoded.tid ?? decoded.tenant ?? decoded.tenantid ?? NaN);
 
-    // --- inactivity window (keeps your existing logic) ---
-    const now = Date.now();
+    // --- inactivity window ---
+    // Tracked per sign-in (user + token issue time), not per user: a new login
+    // gets a new token and so a fresh window, while an idle token still expires.
     // Never accept client-supplied inactivity timestamps as a session authority.
-    const lastSeen = (userId && sessionStore[userId]?.lastActivity) || now;
+    const now = Date.now();
+    const sessionKey = userId ? `${userId}:${decoded.iat ?? ''}` : null;
+    const lastSeen = (sessionKey && sessionStore[sessionKey]?.lastActivity) || now;
 
-    const INACTIVITY_LIMIT = 59 * 60 * 1000; // 59 minutes
     if (now - lastSeen > INACTIVITY_LIMIT) {
+      delete sessionStore[sessionKey];
       return res.status(401).json({ message: 'Session expired due to inactivity' });
     }
-    if (userId) sessionStore[userId] = { lastActivity: now };
+    if (sessionKey) sessionStore[sessionKey] = { lastActivity: now };
+    pruneSessions(now);
 
     // --- DB fallback for tenant if token didn't include one ---
     if (!Number.isFinite(tenantId) && Number.isFinite(userId)) {
@@ -210,6 +227,8 @@ module.exports = {
   logLoginFailure,
   logLogout,
   logPasswordChange,
+  // For tests only: lets a test age a session without waiting an hour.
+  _sessionStore: sessionStore,
 };
 
 

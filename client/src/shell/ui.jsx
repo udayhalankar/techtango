@@ -10,7 +10,7 @@ import SearchIcon from "@mui/icons-material/Search";
 export const SHELL_UI = {
   border: "#d9e0e5",
   divider: "#e6ebef",
-  radius: "2px",
+  radius: "5px",
   text: "#203a50",
   muted: "#60778a",
   surface: "#ffffff",
@@ -51,17 +51,15 @@ export function ShellPageHeader({ eyebrow, title, description, actions }) {
 }
 
 // A row of KPI cells sharing one border (Control Center).
-export function StatStrip({ items }) {
+// Separate KPI cards in a row (Home work items). dense: about 20% shorter.
+export function StatStrip({ items, dense = true }) {
   return (
     <Box
       sx={{
         display: "grid",
+        gap: 2,
         gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: `repeat(${items.length}, minmax(0, 1fr))` },
-        bgcolor: SHELL_UI.surface,
-        border: `1px solid ${SHELL_UI.border}`,
-        borderRadius: SHELL_UI.radius,
         mb: 3.5,
-        "& > *": { borderTop: `1px solid ${SHELL_UI.border}`, borderLeft: `1px solid ${SHELL_UI.border}`, ml: "-1px", mt: "-1px" },
       }}
     >
       {items.map((it) => {
@@ -71,16 +69,18 @@ export function StatStrip({ items }) {
             key={it.label}
             component={linked ? RouterLink : "div"}
             to={it.to}
-            sx={{ px: 3, py: 3, textDecoration: "none", color: "inherit", minWidth: 0,
-              "&:hover": linked ? { bgcolor: "#f7fafc" } : undefined }}
+            sx={{ px: 3, py: dense ? 2 : 3, textDecoration: "none", color: "inherit", minWidth: 0,
+              bgcolor: SHELL_UI.surface, border: `1px solid ${SHELL_UI.border}`, borderRadius: SHELL_UI.radius,
+              transition: "border-color .15s ease",
+              "&:hover": linked ? { borderColor: "#9fb7cc", textDecoration: "none" } : undefined }}
           >
             <Typography sx={{ fontSize: 12, letterSpacing: "0.06em", color: SHELL_UI.muted, textTransform: "uppercase" }}>
               {it.label}
             </Typography>
-            <Typography sx={{ mt: 1, fontSize: 34, fontWeight: 500, lineHeight: 1.1, color: it.color || SHELL_UI.text }}>
+            <Typography sx={{ mt: dense ? 0.75 : 1, fontSize: dense ? 30 : 34, fontWeight: 500, lineHeight: 1.1, color: it.color || SHELL_UI.text }}>
               {it.value}
             </Typography>
-            {it.caption && <Typography sx={{ mt: 1.25, fontSize: 13, color: SHELL_UI.muted }}>{it.caption}</Typography>}
+            {it.caption && <Typography sx={{ mt: dense ? 0.75 : 1.25, fontSize: 13, color: SHELL_UI.muted }}>{it.caption}</Typography>}
           </Box>
         );
       })}
@@ -156,7 +156,7 @@ export function StatusChip({ label, tone = "good" }) {
 // Catalogue card (Marketplace): title, status, code line, description;
 // a grid of labelled facts; a footer with a note and the main action.
 export function AppCard({ icon, title, status, statusTone, code, description, meta = [], note, noteColor, actionLabel = "Open",
-  to, onAction, topRight, minHeight }) {
+  to, onAction, topRight, minHeight, statusInFooter = false }) {
   const ActionButton = (
     <Button
       size="small"
@@ -193,7 +193,7 @@ export function AppCard({ icon, title, status, statusTone, code, description, me
               </Typography>
             )}
           </Box>
-          {status && <StatusChip label={status} tone={statusTone} />}
+          {status && !statusInFooter && <StatusChip label={status} tone={statusTone} />}
           {topRight}
         </Box>
         {description && (
@@ -220,6 +220,7 @@ export function AppCard({ icon, title, status, statusTone, code, description, me
 
       <Box sx={{ flex: 1 }} />
       <Box sx={{ px: 3, py: 1.75, borderTop: `1px solid ${SHELL_UI.border}`, display: "flex", alignItems: "center", gap: 2 }}>
+        {status && statusInFooter && <StatusChip label={status} tone={statusTone} />}
         <Typography noWrap sx={{ flex: 1, fontSize: 13, color: noteColor || SHELL_UI.muted, fontWeight: noteColor ? 600 : 400 }}>{note}</Typography>
         {(to || onAction) && ActionButton}
       </Box>
@@ -242,7 +243,7 @@ export function CardGrid({ children, sx }) {
 export function SegmentedTabs({ tabs }) {
   return (
     <Box role="tablist" sx={{ display: "inline-flex", border: `1px solid ${SHELL_UI.border}`, borderRadius: "3px",
-      bgcolor: "#ffffff", overflow: "hidden" }}>
+      bgcolor: "#ffffff", overflow: "hidden", flexShrink: 0 }}>
       {tabs.map((tab, i) => (
         <Box
           key={tab.key || tab.label}
@@ -252,7 +253,7 @@ export function SegmentedTabs({ tabs }) {
           aria-selected={Boolean(tab.active)}
           onClick={tab.onClick}
           sx={{
-            minWidth: 88, px: 2, py: 0.9, border: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 13,
+            minWidth: 88, px: 2, py: 0.9, border: 0, whiteSpace: "nowrap", cursor: "pointer", fontFamily: "inherit", fontSize: 13,
             borderLeft: i ? `1px solid ${SHELL_UI.border}` : 0,
             fontWeight: tab.active ? 600 : 500,
             color: tab.active ? "#ffffff" : SHELL_UI.text,

@@ -237,7 +237,7 @@ export default function AppShell() {
           minWidth: 0,
           // AUGMIS console look: cards and panels have almost square corners.
           // Scoped to the workspace, so menus and dialogs (portals) keep theirs.
-          "& .MuiPaper-rounded, & .MuiCard-root": { borderRadius: "2px" },
+          "& .MuiPaper-rounded, & .MuiCard-root": { borderRadius: "5px" },
           // Bootstrap (loaded globally) underlines every a:hover. Buttons and
           // cards that are links should not; plain text links keep it.
           "& a.MuiButton-root:hover, & a.MuiPaper-root:hover, & a.MuiCard-root:hover, & a.MuiCardActionArea-root:hover, & a.MuiButtonBase-root:hover, & a.shell-card-link:hover":

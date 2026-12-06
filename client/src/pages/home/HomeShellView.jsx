@@ -17,12 +17,6 @@ function greeting() {
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-function formatDate(v) {
-  if (!v) return null;
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-}
-
 function statusTone(status) {
   const s = String(status || "").toLowerCase();
   return s === "active" ? "good" : s === "expired" || s === "cancelled" ? "bad" : "warn";
@@ -83,11 +77,7 @@ export default function HomeShellView({
                   statusTone={statusTone(m.status)}
                   code={String(m.route || "").toLowerCase() || null}
                   description={m.description && m.description !== m.module_name ? m.description : "Open this business application."}
-                  meta={[
-                    { label: "Subscribed since", value: formatDate(m.start_date) },
-                    { label: "Ends", value: formatDate(m.end_date) || "No end date" },
-                  ]}
-                  note={`Module ${m.module_id}`}
+                  statusInFooter
                   actionLabel="Open"
                   to={to && to !== "#" ? to : undefined}
                   onAction={() => onAppClick(m)}

@@ -162,6 +162,18 @@ test('CORS accepts the dev proxy origin with a trailing slash', async () => {
   assert.equal(res.status, 200);
 });
 
+test('a new sign-in is not blocked by an earlier idle session of the same user', async () => {
+  const { _sessionStore } = require('../middleware/authMiddleware');
+  const uid = 999998; // no such user; /auth/me still answers for a valid token
+  const old = jwt.sign({ id: uid, iat: Math.floor(Date.now() / 1000) - 7200 }, secret(), { expiresIn: '5h' });
+  assert.equal((await call('/auth/me', { token: old })).status, 200);
+  // Age that session past the 59-minute limit.
+  for (const k of Object.keys(_sessionStore)) if (k.startsWith(`${uid}:`)) _sessionStore[k].lastActivity -= 2 * 60 * 60 * 1000;
+  assert.equal((await call('/auth/me', { token: old })).status, 401, 'idle token must expire');
+  const fresh = sign({ id: uid });
+  assert.equal((await call('/auth/me', { token: fresh })).status, 200, 'fresh login must work');
+});
+
 test('workflow task routes validate ids and existence', async (t) => {
   if (!dbUp || !user) return t.skip('database not available');
   const token = sign({ id: user.id, email: user.email });
