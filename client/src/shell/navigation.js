@@ -39,7 +39,7 @@ export const MODULES = [
     moduleNames: ["Business Automation"],
     prefixes: [
       "/businessautomation", "/homelayout", "/datatablebuilder", "/tables",
-      "/experiencebuilder", "/experiencebuilderv2", "/aiexperiencebuilder",
+      "/experiencebuilder", "/experiencebuilderv2", "/enterpriseexperiencebuilder", "/enterpriseexperience", "/aiexperiencebuilder",
       "/aiappbuilder", "/aicrudapp", "/aidashboardapp", "/customapps",
       "/workflowmanager", "/wfmod", "/wfdesigner", "/workflow-designer", "/wflibrary",
       "/simplewfb", "/bulkuploader", "/uicreator", "/dashboardbuilder",
@@ -79,6 +79,8 @@ const PAGE_TITLES = {
   "/businessautomation": "Overview",
   "/datatablebuilder": "Data tables",
   "/experiencebuilder": "Experience builder",
+  "/enterpriseexperiencebuilder": "Enterprise experience",
+  "/enterpriseexperience": "Enterprise experience",
   "/experiencebuilderv2": "Experience builder",
   "/aiappbuilder": "AI app builder",
   "/workflowmanager": "Workflow manager",

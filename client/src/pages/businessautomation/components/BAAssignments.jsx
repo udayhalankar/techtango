@@ -4798,6 +4798,7 @@ function ShellInstanceCard({ item, onOpen }) {
   const overdue = due && !Number.isNaN(due.getTime()) && due < new Date() && !closed;
   return (
     <AppCard
+      dense
       title={item?.workflow_map_name || item?.workflow_name || "Workflow"}
       code={`#${item?.id ?? "—"}`}
       status={status}
@@ -4971,7 +4972,7 @@ export default function BAAssignments() {
     </>
   );
 
-  // AppShell layout: light header, full-width search, catalogue cards.
+  // AppShell layout: light header, short search on the right, compact cards.
   if (isShell) {
     return (
       <ShellPage>
@@ -4989,12 +4990,13 @@ export default function BAAssignments() {
           }
         />
         <SearchPanel
+          plain
           value={q}
           onChange={setQ}
-          placeholder="Search by workflow, step, status, number or sender"
+          placeholder="Search workflow, step, status, number, sender"
           start={
             <Button variant="contained" disableElevation startIcon={<AddIcon />} onClick={() => setPickerOpen(true)}
-              sx={{ borderRadius: "3px", textTransform: "none", fontWeight: 600, whiteSpace: "nowrap", height: 44, px: 2.5, flexShrink: 0 }}>
+              sx={{ borderRadius: "3px", textTransform: "none", fontWeight: 600, whiteSpace: "nowrap", height: 38, px: 2, flexShrink: 0 }}>
               Start new workflow
             </Button>
           }

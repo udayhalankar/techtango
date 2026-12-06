@@ -311,6 +311,7 @@ app.use('/api/dashboardlayouts', dashboardLayoutsRoutes);
 
 // Admin tools and email
 app.use('/api/admin/db-settings', dbSettingsRoutes); // admin-only inside
+app.use('/api/display-settings', require('./routes/displaySettings')); // read: any user; write: admin
 app.use('/api/email_pdf', emailPdfRouter());
 
 // RMS

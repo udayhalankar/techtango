@@ -8,14 +8,15 @@
 // Pages render only their own content. Pages that pin panels with
 // position: fixed read --app-top-offset / --app-side-offset (set here).
 import React, { useLayoutEffect, useState } from "react";
-import { Link as RouterLink, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link as RouterLink, Outlet, useLocation } from "react-router-dom";
 import {
-  Avatar, Box, Button, Divider, IconButton, ListItemIcon, ListItemText, Menu, MenuItem,
+  Avatar, Box, Button, Divider, IconButton, ListItemIcon, ListItemText, ListSubheader, Menu, MenuItem,
   Tooltip, Typography,
 } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import { ThemeProvider, useTheme } from "@mui/material/styles";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
+import CheckIcon from "@mui/icons-material/Check";
 import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
 import StorageOutlinedIcon from "@mui/icons-material/StorageOutlined";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
@@ -26,6 +27,11 @@ import { useHealth, useShellSession } from "./useShellData";
 import { useLayoutSwitchItems } from "./LayoutSwitchMenu";
 import ModuleNav from "./ModuleNav";
 import ExperienceActions from "./ExperienceActions";
+import { useShellSkin } from "./skin";
+import { useHiddenMenuItems } from "./menuSettings";
+import { navyTheme, sameTheme } from "./navyTheme";
+import "./vibrant.css";
+import "./navy.css";
 
 const BORDER = "#d9e2e9";
 // Bootstrap's global "a:hover { text-decoration: underline }" must not reach the chrome.
@@ -49,6 +55,21 @@ function SettingsMenu({ isAdmin }) {
   const [anchor, setAnchor] = useState(null);
   const close = () => setAnchor(null);
   const layoutItems = useLayoutSwitchItems(close);
+  const { skin, setSkin } = useShellSkin();
+  const skinItems = [
+    <Divider key="skin-d" />,
+    <ListSubheader key="skin-h" sx={{ lineHeight: "32px", fontSize: 11, fontWeight: 600, letterSpacing: "0.08em" }}>THEME</ListSubheader>,
+    ...[
+      { key: "vibrant", label: "Vibrant", hint: "Soft gradients and coloured icons (default)" },
+      { key: "navy", label: "Navy", hint: "Quiet navy panels, plain cards, wider margins" },
+      { key: "standard", label: "Standard", hint: "Flat console look" },
+    ].map((o) => (
+      <MenuItem key={`skin-${o.key}`} selected={skin === o.key} onClick={() => { close(); setSkin(o.key); }}>
+        <ListItemIcon sx={{ minWidth: 28 }}>{skin === o.key ? <CheckIcon fontSize="small" /> : null}</ListItemIcon>
+        <ListItemText primary={o.label} secondary={o.hint} primaryTypographyProps={{ fontSize: 13 }} secondaryTypographyProps={{ fontSize: 11 }} />
+      </MenuItem>
+    )),
+  ];
   return (
     <>
       <Tooltip title="Settings">
@@ -65,6 +86,7 @@ function SettingsMenu({ isAdmin }) {
         slotProps={{ paper: { sx: { minWidth: 260, mt: 0.5, border: `1px solid ${BORDER}` }, elevation: 2 } }}
       >
         {layoutItems}
+        {skinItems}
         {isAdmin && <Divider key="d" />}
         {isAdmin && (
           <MenuItem key="admin" component={RouterLink} to="/adminpanel" onClick={close}>
@@ -100,12 +122,15 @@ export default function AppShell() {
   const { pathname } = useLocation();
   const session = useShellSession();
   const health = useHealth();
+  const { skin } = useShellSkin();
+  const hiddenMenuItems = useHiddenMenuItems();
 
   const module = findModule(pathname);
   const showModuleNav = Boolean(module?.sections);
   const topOffset = SHELL_TOP + (showModuleNav ? SHELL_SUBNAV_H : 0);
   const title = pageTitle(module, pathname);
-  const tabs = MODULES.filter((m) => isModuleVisible(m, session));
+  // Tabs the tenant subscribes to, minus those hidden in Display settings.
+  const tabs = MODULES.filter((m) => isModuleVisible(m, session) && !hiddenMenuItems.includes(m.key));
   const env = envLabel(health.env);
 
   // Expose the chrome size to pages that use position: fixed. Removed again
@@ -120,17 +145,36 @@ export default function AppShell() {
     };
   }, [topOffset]);
 
+  // The skin applies only while the shell is mounted (dialogs are portals, so
+  // the attribute sits on <html>). Classic pages never see it.
+  useLayoutEffect(() => {
+    const el = document.documentElement;
+    el.setAttribute("data-shell-skin", skin);
+    return () => el.removeAttribute("data-shell-skin");
+  }, [skin]);
+
   return (
+    <ThemeProvider theme={skin === "navy" ? navyTheme : sameTheme}>
     <Box className="augmis-appshell" sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
       <Box
         component="header"
         sx={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: theme.zIndex.appBar, bgcolor: "#fff", ...NO_UNDERLINE }}
       >
         {/* BrandBar */}
-        <Box sx={{ height: SHELL_BRAND_H, display: "flex", alignItems: "center", gap: 1.5, px: { xs: 1.5, md: 3 },
+        <Box className="shell-brandbar" sx={{ height: SHELL_BRAND_H, display: "flex", alignItems: "center", gap: 1.5, px: { xs: 1.5, md: 3 },
           borderBottom: `1px solid ${BORDER}` }}>
-          <Box component={RouterLink} to="/home" sx={{ display: "flex", alignItems: "center", gap: 1.25, textDecoration: "none" }}>
-            <Box component="img" src={logo} alt="AUGMIS" sx={{ height: 40, display: "block" }} />
+          {/* Same logo as the classic Navbar (navbar.scss .logo-*), in every theme: the
+              image is cropped to hide its built-in tagline, which is drawn as text instead.
+              The side margins pull in the image's transparent edges. */}
+          <Box component={RouterLink} to="/home" sx={{ display: "flex", flexDirection: "column", alignItems: "center",
+            flexShrink: 0, ml: "-6px", mr: "-12px", textDecoration: "none" }}>
+            <Box component="span" sx={{ display: "block", height: 38, overflow: "hidden" }}>
+              <Box component="img" src={logo} alt="AUGMIS" sx={{ display: "block", height: 56, width: "auto" }} />
+            </Box>
+            <Box component="span" sx={{ display: "block", color: "#4b5563", fontFamily: '"Inter", "Roboto", "Arial", sans-serif',
+              fontSize: 7, fontWeight: 600, letterSpacing: "0.2px", lineHeight: "8px", whiteSpace: "nowrap" }}>
+              AI AUGMENTED INFORMATION SYSTEMS
+            </Box>
           </Box>
 
           <Divider orientation="vertical" flexItem sx={{ my: 2, display: { xs: "none", sm: "block" } }} />
@@ -177,14 +221,14 @@ export default function AppShell() {
         </Box>
 
         {/* PrimaryNav */}
-        <Box component="nav" aria-label="Modules" sx={{ height: SHELL_NAV_H, display: "flex", alignItems: "stretch", gap: 0.5,
+        <Box component="nav" aria-label="Modules" className="shell-primarynav" sx={{ height: SHELL_NAV_H, display: "flex", alignItems: "stretch", gap: 0.5,
           px: { xs: 1, md: 2 }, borderBottom: `1px solid ${BORDER}`, overflowX: "auto", scrollbarWidth: "none" }}>
           {tabs.map((m) => {
             const active = module?.key === m.key;
             return (
               <Box
                 key={m.key}
-                component={NavLink}
+                component={RouterLink}
                 to={m.to}
                 aria-current={active ? "page" : undefined}
                 sx={{
@@ -204,7 +248,7 @@ export default function AppShell() {
         {showModuleNav && <ModuleNav module={module} />}
 
         {/* ContextStrip */}
-        <Box sx={{ height: SHELL_STRIP_H, display: "flex", alignItems: "center", gap: 2, px: { xs: 1.5, md: 3 },
+        <Box className="shell-context" sx={{ height: SHELL_STRIP_H, display: "flex", alignItems: "center", gap: 2, px: { xs: 1.5, md: 3 },
           bgcolor: "#edf3f7", borderBottom: `1px solid ${BORDER}`, fontSize: 12, color: "text.secondary" }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0, flex: 1 }} aria-label="Breadcrumb">
             {module ? (
@@ -247,5 +291,6 @@ export default function AppShell() {
         <Outlet />
       </Box>
     </Box>
+    </ThemeProvider>
   );
 }

@@ -38,6 +38,12 @@ import ExperienceSettingsForm, {
 } from
   "./components/ExperienceSettingsForm";
 
+import { useLayoutMode } from
+  "../../../shell/layoutMode";
+
+import { SHELL_UI } from
+  "../../../shell/ui";
+
 import {
   createEnterpriseExperience,
   getEnterpriseExperience,
@@ -51,6 +57,14 @@ import {
 ============================================================================ */
 
 export default function EnterpriseExperienceBuilder() {
+
+  /*
+   * Shell layout: toolbar and canvas share the page margins, and the
+   * window scrolls (an inner scrollbar would shift the right edge).
+   */
+  const { isShell } =
+    useLayoutMode();
+
 
   const navigate =
     useNavigate();
@@ -743,10 +757,14 @@ export default function EnterpriseExperienceBuilder() {
           "100%",
 
         height:
-          "calc(100vh - var(--app-top-offset, 64px))",
+          isShell
+            ? "auto"
+            : "calc(100vh - var(--app-top-offset, 64px))",
 
         minHeight:
-          600,
+          isShell
+            ? "calc(100vh - var(--app-top-offset, 64px))"
+            : 600,
 
         display:
           "flex",
@@ -758,7 +776,9 @@ export default function EnterpriseExperienceBuilder() {
           "#eef3f6",
 
         overflow:
-          "hidden",
+          isShell
+            ? "visible"
+            : "hidden",
       }}
     >
 
@@ -767,6 +787,12 @@ export default function EnterpriseExperienceBuilder() {
       ==================================================================== */}
 
       <Box
+        className={
+          isShell
+            ? "shell-gutter"
+            : undefined
+        }
+
         sx={{
           height:
             52,
@@ -774,7 +800,18 @@ export default function EnterpriseExperienceBuilder() {
           flex:
             "0 0 52px",
 
-          px: 1.8,
+          px:
+            isShell
+              ? SHELL_UI.pagePx
+              : 1.8,
+
+          ...(isShell
+            ? {
+                position: "sticky",
+                top: "var(--app-top-offset, 64px)",
+                zIndex: 5,
+              }
+            : {}),
 
           display:
             "flex",
@@ -1037,7 +1074,9 @@ export default function EnterpriseExperienceBuilder() {
             "flex",
 
           overflow:
-            "hidden",
+            isShell
+              ? "visible"
+              : "hidden",
         }}
       >
 
@@ -1055,7 +1094,14 @@ export default function EnterpriseExperienceBuilder() {
               0,
 
             overflow:
-              "auto",
+              isShell
+                ? "visible"
+                : "auto",
+
+            display:
+              isShell
+                ? "flex"
+                : "block",
 
             bgcolor:
               "#e9eef2",
@@ -1072,10 +1118,19 @@ export default function EnterpriseExperienceBuilder() {
 
                 minHeight:
                   "100%",
+
+                display:
+                  isShell
+                    ? "flex"
+                    : "block",
               }}
             >
 
             <ExperienceCanvas
+              pageMargins={
+                isShell
+              }
+
               experience={
                 experience
               }

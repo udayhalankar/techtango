@@ -103,6 +103,7 @@ export default function BusinessAutomation() {
     //   containerMaxWidth="lg"
     // />
 <ModuleTileGrid
+  plainToolbar
   title="Business Automation"
 
   subtitle="Streamline business form creation, workflow automation, and gain insights through reports, charts, and dashboards."

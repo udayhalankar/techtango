@@ -1529,6 +1529,7 @@ const recordTiles = useMemo(() => {
   return (
     <>
       <ModuleTileGrid
+        compact
         title="Data Application Builder"
         subtitle="Build full data-driven applications without coding."
         
@@ -1583,7 +1584,7 @@ const recordTiles = useMemo(() => {
           },
         }}
         showDefaultFooter={false}
-        renderTileContent={(tile) => {
+        renderTileContent={(tile, { compact }) => {
           const pageRow = pages.find(
             (p) => p.id === tile.id
           );
@@ -1613,9 +1614,11 @@ const recordTiles = useMemo(() => {
 
               <Box
                 sx={{
-                  mt: 1.2,
+                  mt: compact ? 0.75 : 1.2,
                   display: "grid",
-                  gap: 0.55,
+                  gap: compact ? 0.4 : 0.55,
+                  // Compact: the buttons sit to the right of these lines.
+                  ...(compact ? { mr: "150px", "& > p": { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } } : {}),
                 }}
               >
                 <Typography
@@ -1684,6 +1687,7 @@ const recordTiles = useMemo(() => {
                 direction="row"
                 justifyContent="flex-end"
                 spacing={1}
+                sx={compact ? { position: "absolute", right: 10, bottom: 10 } : undefined}
               >
                 <Button
                   size="small"

@@ -251,6 +251,7 @@ export default function SimpleWorkflowbuilder() {
   }}
 >
   <ModuleTileGrid
+    compact
     title="Workflow Studio"
     subtitle="Design and deploy intelligent business workflows with reusable steps, routing and enterprise process automation."
     tiles={workflowTiles}
@@ -261,7 +262,7 @@ export default function SimpleWorkflowbuilder() {
         setCreateOpen(true),
     }}
     showDefaultFooter={false}
-    renderTileContent={(tile) => {
+    renderTileContent={(tile, { compact }) => {
       const row = tile.workflow;
 
       if (!row) {
@@ -279,7 +280,7 @@ export default function SimpleWorkflowbuilder() {
               "82px minmax(0,1fr)",
             columnGap: 0.4,
             alignItems: "center",
-            height: 18,
+            height: compact ? 16 : 18,
             minWidth: 0,
           }}
         >

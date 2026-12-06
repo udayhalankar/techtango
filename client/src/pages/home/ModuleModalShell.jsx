@@ -10,17 +10,18 @@ import AddIcon from "@mui/icons-material/Add";
 import api from "../../services/api";
 import { getModuleIconByName } from "./moduleIcons";
 import { SearchPanel, SegmentedTabs, StatusChip, SHELL_UI } from "../../shell/ui";
+import { accentVars } from "../../shell/skin";
 
 const CONFIRM_MS = 4000;
 
 function ModuleCard({ mod, subscribed, busy, confirming, onSubscribe, onCancel }) {
   const Icon = getModuleIconByName(mod.name);
   return (
-    <Box sx={{ bgcolor: "#fff", border: `1px solid ${SHELL_UI.border}`, borderRadius: SHELL_UI.radius,
+    <Box className="shell-card" style={accentVars(mod.name)} sx={{ bgcolor: "#fff", border: `1px solid ${SHELL_UI.border}`, borderRadius: SHELL_UI.radius,
       display: "flex", flexDirection: "column", minWidth: 0 }}>
       <Box sx={{ px: 2.5, pt: 2.25, pb: 2, flex: 1 }}>
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.5 }}>
-          <Box sx={{ width: 36, height: 36, borderRadius: SHELL_UI.radius, display: "grid", placeItems: "center", flexShrink: 0,
+          <Box className={subscribed ? "shell-card-icon" : undefined} sx={{ width: 36, height: 36, borderRadius: SHELL_UI.radius, display: "grid", placeItems: "center", flexShrink: 0,
             bgcolor: subscribed ? "#eef5fc" : "#f2f5f8", color: subscribed ? "#0879df" : "#60778a" }}>
             <Icon sx={{ fontSize: 20 }} />
           </Box>
@@ -192,7 +193,7 @@ export default function ModuleModalShell({ onClose, onChanged }) {
       aria-labelledby="manage-apps-title"
       PaperProps={{ sx: { borderRadius: "3px", overflow: "hidden", height: { md: "86vh" }, display: "flex", flexDirection: "column" } }}
     >
-      <Box sx={{ px: 3.5, pt: 3, pb: 2.5, bgcolor: "#fff", borderBottom: `1px solid ${SHELL_UI.border}`, display: "flex", gap: 2 }}>
+      <Box className="shell-dialog-header" sx={{ px: 3.5, pt: 3, pb: 2.5, bgcolor: "#fff", borderBottom: `1px solid ${SHELL_UI.border}`, display: "flex", gap: 2 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography sx={{ fontSize: 12, letterSpacing: "0.06em", color: SHELL_UI.muted, textTransform: "uppercase" }}>
             Applications
@@ -209,7 +210,7 @@ export default function ModuleModalShell({ onClose, onChanged }) {
         </IconButton>
       </Box>
 
-      <Box sx={{ flex: 1, overflowY: "auto", bgcolor: "#f5f7fa", px: 3.5, pt: 2.5, pb: 1 }}>
+      <Box className="shell-dialog-body" sx={{ flex: 1, overflowY: "auto", bgcolor: "#f5f7fa", px: 3.5, pt: 2.5, pb: 1 }}>
         <SearchPanel
           value={query}
           onChange={setQuery}

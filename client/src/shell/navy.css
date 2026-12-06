@@ -1,0 +1,164 @@
+/*
+  client/src/shell/navy.css
+  The "navy" skin of the AppShell layout (see shell/skin.js): a quiet look
+  modelled on the EPD dashboard. One navy family, Segoe UI, pale tiles with
+  thin borders, outlined buttons in cards, wide page margins. No colour strips,
+  glows or gradient text. Fonts and the primary colour come from navyTheme.js.
+  Everything is scoped to html[data-shell-skin="navy"].
+*/
+html[data-shell-skin="navy"] {
+  --n-navy: #2b4896;
+  --n-navy-ink: #22397a;
+  --n-soft: #e6ebf6;
+  --n-surface-2: #f6f8fc;
+  --n-hover: #eef2f9;
+  --n-line: #dde3ee;
+  --n-line-strong: #c4cddf;
+  --n-ink: #14203f;
+  --n-ink-2: #3f4a63;
+  --n-ink-3: #5b6072;
+  --n-shadow: 0 1px 2px rgba(27, 47, 102, .05), 0 6px 18px rgba(27, 47, 102, .06);
+  --n-shadow-lg: 0 14px 34px rgba(27, 47, 102, .14);
+  --n-gutter: clamp(20px, 5.5vw, 112px); /* left and right page margin */
+}
+
+/* ---------- Page ---------- */
+html[data-shell-skin="navy"] .augmis-appshell {
+  background: linear-gradient(165deg, #f1f4fa 0%, #f4f5f8 60%, #f6f5f0 100%) fixed;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  color: var(--n-ink);
+}
+/* Wide margins: the page and the header rows above it share one left and right
+   edge. Menu links have their own side padding (12px / 10px), so those rows
+   start that much earlier and their text lines up. */
+html[data-shell-skin="navy"] .shell-gutter,
+html[data-shell-skin="navy"] .shell-brandbar,
+html[data-shell-skin="navy"] .shell-context {
+  padding-left: var(--n-gutter);
+  padding-right: var(--n-gutter);
+}
+html[data-shell-skin="navy"] .shell-brandbar > a:last-of-type { padding-right: 0; }
+html[data-shell-skin="navy"] .shell-primarynav {
+  padding-left: calc(var(--n-gutter) - 12px);
+  padding-right: calc(var(--n-gutter) - 12px);
+}
+html[data-shell-skin="navy"] .shell-modulenav {
+  padding-left: calc(var(--n-gutter) - 10px);
+  padding-right: calc(var(--n-gutter) - 10px);
+}
+/* Keep the RMS menu on one line on laptop screens. */
+@media (max-width: 1500px) {
+  html[data-shell-skin="navy"] .shell-modulenav { padding-left: calc(var(--n-gutter) - 7px); padding-right: 8px; }
+  html[data-shell-skin="navy"] .shell-modulenav a { padding-left: 7px; padding-right: 7px; }
+}
+html[data-shell-skin="navy"] .shell-context { background: var(--n-surface-2); }
+html[data-shell-skin="navy"] .shell-primarynav a { font-size: 14px; }
+html[data-shell-skin="navy"] .shell-primarynav a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--n-navy); }
+html[data-shell-skin="navy"] .shell-modulenav a[aria-current="page"] { box-shadow: inset 0 -2px 0 var(--n-navy); }
+
+html[data-shell-skin="navy"] .shell-page-header { margin-bottom: 20px; }
+html[data-shell-skin="navy"] .shell-page-header h1 { font-size: 25px; font-weight: 650; color: var(--n-ink); }
+html[data-shell-skin="navy"] .shell-page-header p { color: var(--n-ink-3); }
+
+/* ---------- Counters ---------- */
+html[data-shell-skin="navy"] .shell-kpi {
+  padding: 14px 16px;
+  border-color: var(--n-line);
+  border-radius: 14px;
+  box-shadow: var(--n-shadow);
+}
+html[data-shell-skin="navy"] a.shell-kpi:hover { border-color: var(--n-line-strong); box-shadow: var(--n-shadow-lg); }
+html[data-shell-skin="navy"] .shell-kpi-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--n-ink-2);
+}
+html[data-shell-skin="navy"] .shell-kpi-num { margin-top: 3px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+html[data-shell-skin="navy"] .shell-kpi-value { color: var(--n-ink); }
+html[data-shell-skin="navy"] .shell-kpi-caption { margin-top: 4px; font-size: 12.5px; color: var(--n-ink-3); }
+html[data-shell-skin="navy"] .shell-kpi-icon { display: grid; }
+
+/* ---------- Cards ---------- */
+html[data-shell-skin="navy"] .shell-card {
+  background-color: #fff;
+  border-color: var(--n-line);
+  border-radius: 12px;
+  box-shadow: var(--n-shadow);
+}
+html[data-shell-skin="navy"] main .shell-card.MuiPaper-root { border-radius: 12px; }
+html[data-shell-skin="navy"] .shell-card:hover { border-color: var(--n-line-strong); box-shadow: var(--n-shadow-lg); }
+/* Inside a panel the panel is the surface; its tiles are pale and flat. */
+html[data-shell-skin="navy"] .shell-panel .shell-card { background-color: var(--n-surface-2); box-shadow: none; }
+html[data-shell-skin="navy"] .shell-panel .shell-card:hover { box-shadow: var(--n-shadow); }
+html[data-shell-skin="navy"] .shell-card > div { border-top-color: var(--n-line); }
+/* Cards whose page draws its own content are padded already. */
+html[data-shell-skin="navy"] .shell-card:not(.shell-card-custom) > div { padding-left: 16px; padding-right: 16px; }
+html[data-shell-skin="navy"] .shell-card-title { font-size: 15px; font-weight: 650; color: var(--n-ink); }
+html[data-shell-skin="navy"] .shell-card-desc { margin-top: 10px; font-size: 13px; color: var(--n-ink-2); }
+html[data-shell-skin="navy"] .shell-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background-color: color-mix(in srgb, var(--accent-a, var(--n-navy)) 13%, #fff); /* soft tint of the card's own colour */
+  color: var(--accent-a, var(--n-navy-ink));
+}
+
+/* Card actions are outlined, like "Update" in the KPI register. */
+html[data-shell-skin="navy"] .shell-card .MuiButton-containedPrimary,
+html[data-shell-skin="navy"] .shell-card .shell-open-pill {
+  padding: 4px 12px;
+  border: 1px solid var(--n-line-strong);
+  border-radius: 8px;
+  background-color: #fff;
+  color: var(--n-ink);
+  font-size: 13px;
+  box-shadow: none;
+}
+html[data-shell-skin="navy"] .shell-card .MuiButton-containedPrimary:hover,
+html[data-shell-skin="navy"] .shell-card:hover .shell-open-pill { background-color: var(--n-hover); border-color: var(--n-navy); color: var(--n-navy-ink); }
+html[data-shell-skin="navy"] .shell-card .MuiButton-root.Mui-disabled { opacity: .55; }
+
+/* Soft status badges: done is navy; amber and red keep their warning meaning. */
+html[data-shell-skin="navy"] .shell-chip { border-color: transparent; font-size: 12.5px; font-weight: 600; background-color: #eceff5; color: #4f5262; }
+html[data-shell-skin="navy"] .shell-chip[data-tone="good"] { background-color: var(--n-soft); color: var(--n-navy-ink); }
+html[data-shell-skin="navy"] .shell-chip[data-tone="info"] { background-color: #e0eef8; color: #005a9c; }
+html[data-shell-skin="navy"] .shell-chip[data-tone="warn"] { background-color: #fdf2dd; color: #8a5300; }
+html[data-shell-skin="navy"] .shell-chip[data-tone="bad"] { background-color: #fde9e6; color: #b3261e; }
+
+/* Dense cards (Workflow Assignments) use smaller text. */
+html[data-shell-skin="navy"] .shell-card-dense .shell-card-title { font-size: 14px; }
+html[data-shell-skin="navy"] .shell-card-dense .shell-chip { font-size: 11px; }
+html[data-shell-skin="navy"] .shell-card-dense .MuiButton-containedPrimary { padding: 3px 11px; font-size: 12px; }
+
+/* ---------- Toolbars, tabs, page buttons ---------- */
+html[data-shell-skin="navy"] .shell-primary-action { border-radius: 8px; background-color: var(--n-navy); font-size: 13.5px; font-weight: 600; }
+html[data-shell-skin="navy"] .shell-primary-action:hover { background-color: var(--n-navy-ink); }
+html[data-shell-skin="navy"] .shell-search:not(.shell-search-plain),
+html[data-shell-skin="navy"] .shell-toolbar:not(.shell-toolbar-plain) {
+  padding: 14px 16px;
+  border-color: var(--n-line);
+  border-radius: 14px;
+  box-shadow: var(--n-shadow);
+}
+html[data-shell-skin="navy"] .shell-search .MuiOutlinedInput-root,
+html[data-shell-skin="navy"] .shell-toolbar .MuiOutlinedInput-root { border-radius: 8px; }
+html[data-shell-skin="navy"] .shell-segtabs { border-color: var(--n-line); border-radius: 9px; }
+html[data-shell-skin="navy"] .shell-segtabs [aria-selected="true"],
+html[data-shell-skin="navy"] .shell-segtabs [aria-selected="true"]:hover { background-color: var(--n-navy); }
+html[data-shell-skin="navy"] .shell-page-header .MuiButton-root,
+html[data-shell-skin="navy"] .shell-search .MuiButton-root,
+html[data-shell-skin="navy"] .shell-panel-head .MuiButton-root { border-radius: 8px; font-size: 13.5px; }
+
+/* ---------- Admin panel ---------- */
+html[data-shell-skin="navy"] main .shell-admin-card { border: 1px solid var(--n-line); border-radius: 14px; box-shadow: var(--n-shadow); }
+html[data-shell-skin="navy"] .shell-admin-card .MuiCardHeader-root { background: linear-gradient(100deg, #dde2ee, #f2f4f9); color: #1b2d5d; }
+html[data-shell-skin="navy"] .shell-admin-card .MuiListItemButton-root .MuiTypography-root { text-decoration: none; }
+html[data-shell-skin="navy"] .shell-admin-card .MuiListItemButton-root:hover .MuiTypography-root { color: var(--n-navy-ink); text-decoration: underline; }
+
+/* ---------- Manage applications dialog ---------- */
+html[data-shell-skin="navy"] .shell-dialog-header { background: linear-gradient(100deg, #dde2ee, #f2f4f9); }
+html[data-shell-skin="navy"] .shell-dialog-header h2 { font-size: 21px; font-weight: 650; color: #1b2d5d; }
+
+html[data-shell-skin="navy"] .shell-brandbar .MuiAvatar-root { background-color: var(--n-navy); }

@@ -517,6 +517,7 @@ export default function EnterpriseExperienceLanding() {
     return (
       <>
         <ModuleTileGrid
+          compact
           title="Enterprise Experience Builder"
           subtitle="Create and manage enterprise experience pages, portals and digital workspaces."
           tiles={[]}
@@ -564,6 +565,7 @@ export default function EnterpriseExperienceLanding() {
     <>
 
       <ModuleTileGrid
+        compact
         title=
           "Enterprise Experience Builder"
 
@@ -592,7 +594,7 @@ export default function EnterpriseExperienceLanding() {
           false
         }
 
-        renderTileContent={(tile) => {
+        renderTileContent={(tile, { compact }) => {
 
           const record =
             tile.record;
@@ -740,10 +742,13 @@ export default function EnterpriseExperienceLanding() {
                     0.35,
 
                   minHeight:
-                    26,
+                    compact ? 0 : 26,
 
                   maxHeight:
-                    26,
+                    compact ? 13 : 26,
+
+                  flexShrink:
+                    0,
 
                   fontSize:
                     9.8,
@@ -764,7 +769,7 @@ export default function EnterpriseExperienceLanding() {
                     "vertical",
 
                   WebkitLineClamp:
-                    2,
+                    compact ? 1 : 2,
 
                   overflow:
                     "hidden",

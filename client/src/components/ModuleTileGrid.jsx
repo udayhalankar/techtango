@@ -109,6 +109,15 @@ export default function ModuleTileGrid({
 
   showDefaultFooter = true,
 
+  /*
+    AppShell layout only (classic ignores both):
+    plainToolbar: no panel around the toolbar, short search field on the right.
+    compact: plainToolbar plus cards about 30% shorter. renderTileContent gets
+    { compact } as its second argument so a page can tighten its own content.
+  */
+  plainToolbar = false,
+  compact = false,
+
   children,
 }) {
   const [searchTerm, setSearchTerm] = useState("");
@@ -119,6 +128,8 @@ export default function ModuleTileGrid({
   const { isShell } = useLayoutMode();
   const location = useLocation();
   const design = isShell ? SHELL_GRID_DESIGN : MODULE_GRID_DESIGN;
+  const shellCompact = isShell && compact;
+  const shellPlain = isShell && (plainToolbar || compact);
   const isXl = useMediaQuery(theme.breakpoints.up("xl"));
 
   const isLg = useMediaQuery(
@@ -246,6 +257,7 @@ export default function ModuleTileGrid({
     >
       <Container
         maxWidth={false}
+        className={isShell ? "shell-gutter" : undefined}
         sx={{
           width:
             design.contentWidth,
@@ -579,8 +591,11 @@ export default function ModuleTileGrid({
               }}
               justifyContent="space-between"
               spacing={2}
+              className={shellPlain ? "shell-toolbar shell-toolbar-plain" : isShell ? "shell-toolbar" : undefined}
               sx={
-                isShell
+                shellPlain
+                  ? { mb: 2.5 }
+                  : isShell
                   ? {
                       mb: 2.5,
                       p: 2.5,
@@ -611,11 +626,12 @@ export default function ModuleTileGrid({
                   <Box
                     component="button"
                     type="button"
+                    className={shellPlain ? "shell-primary-action" : undefined}
                     onClick={
                       primaryAction.onClick
                     }
                     sx={{
-                      height: 36,
+                      height: shellPlain ? 38 : 36,
 
                       px: 2,
 
@@ -665,6 +681,7 @@ export default function ModuleTileGrid({
                 direction="row"
                 spacing={1}
                 alignItems="center"
+                justifyContent={shellPlain ? "flex-end" : undefined}
                 sx={{
                   flex: isShell && !primaryAction && !controls
                     ? "1 1 auto"
@@ -692,7 +709,7 @@ export default function ModuleTileGrid({
                       width: isShell
                         ? {
                             xs: "100%",
-                            sm: primaryAction || controls ? 420 : "100%",
+                            sm: shellPlain ? 340 : primaryAction || controls ? 420 : "100%",
                           }
                         : {
                             xs: "100%",
@@ -701,7 +718,7 @@ export default function ModuleTileGrid({
 
                       "& .MuiOutlinedInput-root":
                         {
-                          height: isShell ? 44 : 36,
+                          height: shellPlain ? 38 : isShell ? 44 : 36,
 
                           borderRadius:
                             isShell ? "3px" : "18px",
@@ -709,7 +726,7 @@ export default function ModuleTileGrid({
                           bgcolor:
                             "#ffffff",
 
-                          fontSize: isShell ? 14 : 12,
+                          fontSize: shellPlain ? 13 : isShell ? 14 : 12,
 
                           "& fieldset":
                             {
@@ -935,6 +952,8 @@ export default function ModuleTileGrid({
                             : undefined
                         }
                         elevation={0}
+                        className={isShell ? `shell-card${customTile ? " shell-card-custom" : ""}` : undefined}
+                        style={isShell ? { "--accent-a": iconColor, "--accent-b": `color-mix(in srgb, ${iconColor} 50%, #ffffff)` } : undefined}
                         sx={{
                           position:
                             "relative",
@@ -951,20 +970,24 @@ export default function ModuleTileGrid({
 
                           p: shellCatalogTile
                             ? 0
+                            : shellCompact
+                              ? 1.25
                             : tileVariant ===
                               "approval"
                               ? 1.7
                               : 1.6,
 
-                          height: shellCatalogTile
+                          height: shellCatalogTile || shellCompact
                             ? "auto"
                             : design.tileHeight,
 
-                          minHeight: shellCatalogTile
+                          minHeight: shellCompact
+                            ? (shellCatalogTile ? 138 : 123)
+                            : shellCatalogTile
                             ? 196
                             : design.tileHeight,
 
-                          maxHeight: shellCatalogTile
+                          maxHeight: shellCatalogTile || shellCompact
                             ? "none"
                             : design.tileHeight,
 
@@ -1020,7 +1043,8 @@ export default function ModuleTileGrid({
                       >
                         {renderTileContent ? (
                           renderTileContent(
-                            tile
+                            tile,
+                            { compact: shellCompact }
                           )
                         ) : tileVariant ===
                           "approval" ? (
@@ -1036,6 +1060,7 @@ export default function ModuleTileGrid({
                             iconColor={iconColor}
                             tileActionable={actionable}
                             showDefaultFooter={showDefaultFooter}
+                            compact={shellCompact}
                           />
                         ) : (
                           <DefaultTile
@@ -1206,36 +1231,37 @@ const SHELL_ACTIONS_SX = {
 // Catalogue tile (AUGMIS Marketplace card): header with icon, title and
 // description; footer with a note and an Open button. The whole tile is the
 // link, so the "button" is drawn, not a nested interactive element.
-function ShellCatalogTile({ tile, Icon, iconColor, tileActionable, showDefaultFooter }) {
+function ShellCatalogTile({ tile, Icon, iconColor, tileActionable, showDefaultFooter, compact = false }) {
   const note = tile.headerLabel || tile.meta || tile.category || "";
   return (
     <>
-      <Box sx={{ px: 3, pt: 2.5, pb: 2.25, flex: 1 }}>
-        <Stack direction="row" spacing={1.5} alignItems="flex-start">
+      <Box sx={{ px: 3, pt: compact ? 1.25 : 2.5, pb: compact ? 1 : 2.25, flex: 1 }}>
+        <Stack direction="row" spacing={1.5} alignItems={compact ? "center" : "flex-start"}>
           {Icon ? (
-            <Box sx={{ width: 36, height: 36, borderRadius: SHELL_UI.radius, display: "grid", placeItems: "center",
+            <Box className="shell-card-icon" sx={{ width: 36, height: 36, borderRadius: SHELL_UI.radius, display: "grid", placeItems: "center",
               bgcolor: `${iconColor}14`, color: iconColor, flexShrink: 0 }}>
               <Icon sx={{ fontSize: 20 }} />
             </Box>
           ) : null}
-          <Typography sx={{ flex: 1, minWidth: 0, fontSize: 17, fontWeight: 600, lineHeight: 1.3, color: SHELL_UI.text,
+          <Typography className="shell-card-title" sx={{ flex: 1, minWidth: 0, fontSize: compact ? 15 : 17, fontWeight: 600, lineHeight: 1.3, color: SHELL_UI.text,
             display: "-webkit-box", overflow: "hidden", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}>
             {tile.label}
           </Typography>
         </Stack>
         {tile.desc ? (
-          <Typography sx={{ mt: 1.5, fontSize: 13.5, lineHeight: 1.55, color: "#40566b",
-            display: "-webkit-box", overflow: "hidden", WebkitBoxOrient: "vertical", WebkitLineClamp: 3 }}>
+          <Typography className="shell-card-desc" title={compact ? tile.desc : undefined}
+            sx={{ mt: compact ? 0.75 : 1.5, fontSize: compact ? 12.5 : 13.5, lineHeight: compact ? 1.4 : 1.55, color: "#40566b",
+            display: "-webkit-box", overflow: "hidden", WebkitBoxOrient: "vertical", WebkitLineClamp: compact ? 2 : 3 }}>
             {tile.desc}
           </Typography>
         ) : null}
       </Box>
       {showDefaultFooter ? (
         <Stack direction="row" alignItems="center" spacing={2}
-          sx={{ px: 3, py: 1.5, borderTop: `1px solid ${SHELL_UI.border}` }}>
+          sx={{ px: 3, py: compact ? 0.6 : 1.5, borderTop: `1px solid ${SHELL_UI.border}` }}>
           <Typography noWrap sx={{ flex: 1, fontSize: 12.5, color: SHELL_UI.muted }}>{note}</Typography>
           {tileActionable ? (
-            <Box component="span" sx={{ px: 2, py: 0.6, borderRadius: "3px", bgcolor: "#0879df", color: "#ffffff",
+            <Box component="span" className="shell-open-pill" sx={{ px: 2, py: 0.6, borderRadius: "3px", bgcolor: "#0879df", color: "#ffffff",
               fontSize: 13, fontWeight: 600 }}>
               Open
             </Box>

@@ -17,6 +17,7 @@ export default function ModuleNav({ module }) {
     <Box
       component="nav"
       aria-label={`${module.label} menu`}
+      className="shell-modulenav"
       sx={{
         height: SHELL_SUBNAV_H, display: "flex", alignItems: "stretch", gap: 0.25, px: { xs: 1, md: 2 },
         bgcolor: "#fafcfd", borderBottom: "1px solid #d9e2e9", overflowX: "auto", scrollbarWidth: "thin",

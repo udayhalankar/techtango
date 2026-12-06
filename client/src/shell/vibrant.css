@@ -1,0 +1,265 @@
+/*
+  client/src/shell/vibrant.css
+  The "vibrant" look of the AppShell layout (see shell/skin.js).
+  Every rule is scoped to html[data-shell-skin="vibrant"], so the standard
+  look and the classic layout are untouched. Colour comes in as soft
+  gradients and tinted icons, never as solid colour blocks.
+  Cards and icons read their colour from --accent-a / --accent-b.
+*/
+
+html[data-shell-skin="vibrant"] {
+  --v-brand-a: #2563eb;
+  --v-brand-b: #7c3aed;
+  --v-brand: linear-gradient(90deg, var(--v-brand-a), var(--v-brand-b));
+  --v-wash: linear-gradient(180deg, #eef3ff 0%, #f6f4ff 220px, #f7f9fc 520px);
+  --accent-a: #2563eb;
+  --accent-b: #60a5fa;
+}
+
+/* ---------- Chrome ---------- */
+
+html[data-shell-skin="vibrant"] .augmis-appshell {
+  background: var(--v-wash) !important;
+}
+
+html[data-shell-skin="vibrant"] .shell-brandbar {
+  position: relative;
+  background: linear-gradient(90deg, #ffffff 0%, #ffffff 55%, #f3f0ff 100%);
+}
+html[data-shell-skin="vibrant"] .shell-brandbar::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  height: 2px;
+  background: var(--v-brand);
+  opacity: 0.85;
+}
+
+html[data-shell-skin="vibrant"] .shell-primarynav a[aria-current="page"] {
+  color: #3b3fd8 !important;
+  box-shadow: none !important;
+  background: linear-gradient(180deg, rgba(99, 102, 241, 0) 40%, rgba(99, 102, 241, 0.09) 100%);
+  position: relative;
+}
+html[data-shell-skin="vibrant"] .shell-primarynav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 8px; right: 8px; bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--v-brand);
+}
+
+html[data-shell-skin="vibrant"] .shell-context {
+  background: linear-gradient(90deg, #eef4ff 0%, #f4f0ff 100%) !important;
+}
+
+html[data-shell-skin="vibrant"] .shell-modulenav {
+  background: #ffffff !important;
+}
+html[data-shell-skin="vibrant"] .shell-modulenav a[aria-current="page"] {
+  color: #3b3fd8 !important;
+  box-shadow: inset 0 -2px 0 #6366f1 !important;
+  background: linear-gradient(180deg, rgba(99, 102, 241, 0) 30%, rgba(99, 102, 241, 0.08) 100%);
+}
+html[data-shell-skin="vibrant"] .shell-modulenav a[aria-current="page"] svg {
+  color: #6366f1 !important;
+}
+
+/* ---------- Page header ---------- */
+
+html[data-shell-skin="vibrant"] .shell-page-header h1 {
+  background: linear-gradient(90deg, #1e293b 0%, #3730a3 70%, #6d28d9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+html[data-shell-skin="vibrant"] .shell-eyebrow {
+  color: #5b5bd6 !important;
+  font-weight: 600;
+}
+
+/* ---------- Cards ---------- */
+
+html[data-shell-skin="vibrant"] .shell-card {
+  position: relative;
+  border-color: #e2e6f0 !important;
+  box-shadow: 0 1px 2px rgba(30, 41, 89, 0.04), 0 4px 14px rgba(30, 41, 89, 0.05) !important;
+  overflow: hidden;
+  isolation: isolate;
+  transition: box-shadow 0.18s ease, transform 0.18s ease, border-color 0.18s ease !important;
+}
+html[data-shell-skin="vibrant"] .shell-card::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent-a), var(--accent-b));
+  opacity: 0.9;
+  pointer-events: none;
+}
+html[data-shell-skin="vibrant"] .shell-card::after {
+  content: "";
+  position: absolute;
+  right: -60px; top: -60px;
+  width: 180px; height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--accent-b), transparent);
+  opacity: 0.10;
+  z-index: -1;
+  pointer-events: none;
+}
+html[data-shell-skin="vibrant"] .shell-card:hover {
+  border-color: #c9d0e6 !important;
+  box-shadow: 0 2px 4px rgba(30, 41, 89, 0.05), 0 10px 26px rgba(30, 41, 89, 0.09) !important;
+  transform: translateY(-1px);
+}
+
+/* Coloured icon tiles: gradient fill, white glyph. */
+html[data-shell-skin="vibrant"] .shell-card-icon {
+  background: linear-gradient(135deg, var(--accent-a), var(--accent-b)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 10px -3px var(--accent-a);
+  border-radius: 8px !important;
+}
+html[data-shell-skin="vibrant"] .shell-card-icon svg {
+  color: #ffffff !important;
+}
+
+/* Main card actions pick up the card's accent. */
+html[data-shell-skin="vibrant"] .shell-card .MuiButton-containedPrimary,
+html[data-shell-skin="vibrant"] .shell-card .shell-open-pill {
+  /* the light end is mixed back toward the accent so white text keeps its contrast */
+  background: linear-gradient(135deg, var(--accent-a), color-mix(in srgb, var(--accent-a) 55%, var(--accent-b))) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 3px 8px -3px var(--accent-a) !important;
+}
+html[data-shell-skin="vibrant"] .shell-card .MuiButton-containedPrimary:hover {
+  filter: brightness(1.06);
+}
+
+/* ---------- KPI cards ---------- */
+
+html[data-shell-skin="vibrant"] .shell-kpi {
+  position: relative;
+  overflow: hidden;
+  border-color: #e2e6f0 !important;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent-b) 14%, #ffffff) 0%, #ffffff 60%) !important;
+  box-shadow: 0 1px 2px rgba(30, 41, 89, 0.04), 0 4px 14px rgba(30, 41, 89, 0.05);
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
+}
+html[data-shell-skin="vibrant"] .shell-kpi::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--accent-a), var(--accent-b));
+}
+html[data-shell-skin="vibrant"] a.shell-kpi:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgba(30, 41, 89, 0.05), 0 10px 26px rgba(30, 41, 89, 0.09);
+}
+html[data-shell-skin="vibrant"] .shell-kpi-value {
+  background: linear-gradient(135deg, var(--accent-a), var(--accent-b));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 600 !important;
+}
+html[data-shell-skin="vibrant"] .shell-kpi-icon {
+  display: grid !important;
+}
+
+/* ---------- Panels, tabs, search ---------- */
+
+html[data-shell-skin="vibrant"] .shell-section {
+  border-color: #e2e6f0 !important;
+  box-shadow: 0 1px 2px rgba(30, 41, 89, 0.04), 0 4px 14px rgba(30, 41, 89, 0.04);
+}
+html[data-shell-skin="vibrant"] .shell-section-title,
+html[data-shell-skin="vibrant"] .shell-section-plain-title {
+  position: relative;
+}
+html[data-shell-skin="vibrant"] .shell-section-plain-title::after {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: var(--v-brand);
+}
+
+html[data-shell-skin="vibrant"] .shell-segtabs [aria-selected="true"] {
+  background: var(--v-brand) !important;
+}
+
+html[data-shell-skin="vibrant"] .shell-search:not(.shell-search-plain) {
+  border-color: #e2e6f0 !important;
+  background: linear-gradient(90deg, #ffffff 0%, #f7f5ff 100%) !important;
+  box-shadow: 0 1px 2px rgba(30, 41, 89, 0.04);
+}
+html[data-shell-skin="vibrant"] .shell-search .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: #6366f1 !important;
+}
+html[data-shell-skin="vibrant"] .shell-search .MuiInputAdornment-root svg {
+  color: #6366f1 !important;
+}
+
+/* Page-level primary buttons (Start new workflow, Create new form). Limited to
+   the shell's own headers and search bars, so pages with their own design
+   (generated apps, builders) and disabled buttons keep their look. */
+html[data-shell-skin="vibrant"] .shell-page-header .MuiButton-containedPrimary:not(.Mui-disabled),
+html[data-shell-skin="vibrant"] .shell-search .MuiButton-containedPrimary:not(.Mui-disabled) {
+  background: var(--v-brand);
+  box-shadow: 0 3px 10px -3px rgba(79, 70, 229, 0.6);
+}
+
+/* ---------- Manage applications dialog ---------- */
+
+html[data-shell-skin="vibrant"] .shell-dialog-header {
+  background: linear-gradient(100deg, #ffffff 0%, #f2f0ff 70%, #e9f1ff 100%) !important;
+  position: relative;
+}
+html[data-shell-skin="vibrant"] .shell-dialog-header::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  height: 2px;
+  background: var(--v-brand);
+}
+html[data-shell-skin="vibrant"] .shell-dialog-body {
+  background: linear-gradient(180deg, #f3f5ff 0%, #f7f9fc 240px) !important;
+}
+
+/* Respect reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-shell-skin="vibrant"] .shell-card,
+  html[data-shell-skin="vibrant"] .shell-kpi {
+    transition: none !important;
+  }
+  html[data-shell-skin="vibrant"] .shell-card:hover,
+  html[data-shell-skin="vibrant"] a.shell-kpi:hover {
+    transform: none;
+  }
+}
+
+/* ---------- Cards inside EPD-style panels (Home) ---------- */
+/* Like the KPI tiles in "Plan vs actual": rounder, lightly tinted; icons and
+   buttons keep their own colours. */
+html[data-shell-skin="vibrant"] .shell-panel .shell-card {
+  border-radius: 11px !important;
+  background: #f8f9fc !important;
+  border-color: #e1e5ee !important;
+  box-shadow: none !important;
+}
+html[data-shell-skin="vibrant"] .shell-panel .shell-card:hover {
+  border-color: #c3cbe0 !important;
+  box-shadow: 0 10px 30px rgba(18, 24, 40, 0.10) !important;
+  transform: translateY(-2px);
+}
+html[data-shell-skin="vibrant"] .shell-panel .shell-card > div:last-of-type {
+  border-top-color: #e4e7ed !important;
+}

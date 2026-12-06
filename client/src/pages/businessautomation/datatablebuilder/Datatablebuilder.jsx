@@ -934,6 +934,7 @@ if (true) {
          ================================================================= */}
 
       <ModuleTileGrid
+        compact
         title="Entity Data Model Builder"
         subtitle="Create and manage reusable data model templates for consistent enterprise data structures."
         tiles={templateTiles}
@@ -975,7 +976,7 @@ if (true) {
                   },
         }}
         showDefaultFooter={false}
-        renderTileContent={(tile) => {
+        renderTileContent={(tile, { compact }) => {
           const tpl =
             tile.template;
 
@@ -1140,8 +1141,9 @@ if (true) {
   sx={{
     mt: 0.25,
 
-    minHeight: 39,
-    maxHeight: 39,
+    minHeight: compact ? 0 : 39,
+    maxHeight: compact ? 13 : 39,
+    flexShrink: 0,
 
     pr: 0.5,
 
@@ -1157,7 +1159,7 @@ if (true) {
 
     WebkitBoxOrient: "vertical",
 
-    WebkitLineClamp: 3,
+    WebkitLineClamp: compact ? 1 : 3,
 
     overflow: "hidden",
 

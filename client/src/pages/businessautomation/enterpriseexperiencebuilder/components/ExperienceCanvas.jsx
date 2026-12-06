@@ -25,8 +25,14 @@ import ExperienceRow from
 import AddRowModal from
   "./AddRowModal";
 
+import { SHELL_UI } from
+  "../../../../shell/ui";
+
 import ViewSidebarIcon from
   "@mui/icons-material/ViewSidebar";
+
+
+const DEFAULT_PAGE_WIDTH = 1440;
 
 
   function sameRowColumns(
@@ -488,6 +494,13 @@ export default function ExperienceCanvas({
   renderLeftSidebar,
 
   renderRightSidebar,
+
+  /*
+   * Shell layout: use the margins of the other pages instead of the
+   * experience's own side padding and default width. A width narrower
+   * than the default (Page Settings) still applies.
+   */
+  pageMargins = false,
 }) {
 
   const [
@@ -1277,19 +1290,36 @@ const maxKpiCards =
     >
 
       <Box
+        className={
+          pageMargins
+            ? "shell-gutter"
+            : undefined
+        }
+
         sx={{
           width:
             "100%",
 
+          boxSizing:
+            "border-box",
+
           maxWidth:
-            page.maxWidth ||
-            1440,
+            pageMargins &&
+            Number(page.maxWidth || DEFAULT_PAGE_WIDTH) >= DEFAULT_PAGE_WIDTH
+              ? "none"
+              : page.maxWidth ||
+                DEFAULT_PAGE_WIDTH,
 
           mx:
             "auto",
 
-          p:
+          py:
             `${page.padding ?? 16}px`,
+
+          px:
+            pageMargins
+              ? SHELL_UI.pagePx
+              : `${page.padding ?? 16}px`,
         }}
       >
 

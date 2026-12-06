@@ -319,13 +319,18 @@ function formatKpiResult(kpi = {}, numericValue = 0, aggregation = "") {
     : aggregation === "count"
       ? 0
       : 0;
-  const prefix = String(kpi?.prefix || "");
+  let prefix = String(kpi?.prefix || "");
   const suffix = String(kpi?.suffix || "");
 
   let rendered = "";
 
   if (format === "currency") {
     const currency = String(kpi?.currency || "USD").trim().toUpperCase() || "USD";
+    // The currency format already adds the symbol. Generated specs often also
+    // set prefix "$", which showed "$$232,323.00". Drop a prefix that is only a
+    // currency symbol or the currency code; keep any other prefix text.
+    const bare = prefix.trim();
+    if (/^\p{Sc}+$/u.test(bare) || bare.toUpperCase() === currency) prefix = "";
     try {
       rendered = new Intl.NumberFormat(undefined, {
         style: "currency",
@@ -1772,16 +1777,19 @@ function V29MultiEntityPreview({
             {spec.kpis.map((kpi, index) => {
               const tone = getTone(kpi.tone);
               const Icon = getIcon(kpi.icon);
+              const value = isLive ? dynamicKpi(kpi) : kpi.value;
+              // Long values (money) shrink with the card so they stay inside it.
+              const valueSize = String(value ?? "").length > 8 ? "clamp(14px, 9cqw, 24px)" : 24;
               return (
                 <Grid item xs={12} sm={6} md={4} lg={spec.kpis.length === 4 ? 3 : 4} key={`${kpi.label}-${index}`}>
-                  <Paper elevation={0} sx={{ p: 1.6, border: "1px solid #d8e3ec", borderRadius: "12px", bgcolor: "#fff" }}>
+                  <Paper elevation={0} sx={{ p: 1.6, border: "1px solid #d8e3ec", borderRadius: "12px", bgcolor: "#fff", containerType: "inline-size" }}>
                     <Stack direction="row" spacing={1.25} alignItems="center">
-                      <Box sx={{ width: 43, height: 43, borderRadius: "11px", display: "grid", placeItems: "center", bgcolor: tone.soft }}>
+                      <Box sx={{ width: 43, height: 43, flexShrink: 0, borderRadius: "11px", display: "grid", placeItems: "center", bgcolor: tone.soft }}>
                         <Icon sx={{ color: tone.main, fontSize: 22 }} />
                       </Box>
-                      <Box>
+                      <Box sx={{ minWidth: 0 }}>
                         <Typography sx={{ fontSize: 10.5, fontWeight: 850, color: tone.dark, textTransform: "uppercase" }}>{kpi.label}</Typography>
-                        <Typography sx={{ fontSize: 24, fontWeight: 850, color: "#173854", lineHeight: 1.08 }}>{isLive ? dynamicKpi(kpi) : kpi.value}</Typography>
+                        <Typography sx={{ fontSize: valueSize, fontWeight: 850, color: "#173854", lineHeight: 1.08, overflowWrap: "anywhere" }}>{value}</Typography>
                         {kpi.hint ? <Typography sx={{ fontSize: 10.3, color: "#7b8fa1" }}>{kpi.hint}</Typography> : null}
                       </Box>
                     </Stack>

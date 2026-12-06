@@ -174,6 +174,22 @@ test('a new sign-in is not blocked by an earlier idle session of the same user',
   assert.equal((await call('/auth/me', { token: fresh })).status, 200, 'fresh login must work');
 });
 
+test('display settings: login to read, admin to change, only known menu items', async (t) => {
+  assert.equal((await call('/display-settings')).status, 401);
+  assert.equal((await call('/display-settings', { method: 'PUT', body: { hiddenMenuItems: [] } })).status, 401);
+  if (!dbUp || !user) return t.skip('database not available');
+  const userToken = sign({ id: user.id, email: user.email });
+  const put = await call('/display-settings', { token: userToken, method: 'PUT', body: { hiddenMenuItems: ['rms'] } });
+  assert.equal(put.status, 403, 'regular users cannot change the menu');
+  if (!admin) return;
+  const adminToken = sign({ id: admin.id, email: admin.email });
+  // Rejected before anything is saved.
+  const bad = await call('/display-settings', { token: adminToken, method: 'PUT', body: { hiddenMenuItems: ['admin'] } });
+  assert.equal(bad.status, 400, 'Administration can never be hidden');
+  const notList = await call('/display-settings', { token: adminToken, method: 'PUT', body: { hiddenMenuItems: 'rms' } });
+  assert.equal(notList.status, 400);
+});
+
 test('workflow task routes validate ids and existence', async (t) => {
   if (!dbUp || !user) return t.skip('database not available');
   const token = sign({ id: user.id, email: user.email });

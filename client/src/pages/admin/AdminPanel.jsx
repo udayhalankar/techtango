@@ -5,9 +5,12 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { useLayoutMode } from '../../shell/layoutMode';
+import { CardGrid, SearchPanel, ShellPage, ShellPageHeader } from '../../shell/ui';
 
 // Lazy-load your existing Database Settings page (you already built this)
 const DatabaseSettings = lazy(() => import('./DatabaseSettings'));
+const DisplaySettings = lazy(() => import('./DisplaySettings'));
 
 /* --------------------------- Resizable Sidebar --------------------------- */
 function ResizableSidebar({ width, setWidth, children, min = 200, max = 380 }) {
@@ -60,7 +63,7 @@ function ResizableSidebar({ width, setWidth, children, min = 200, max = 380 }) {
 /* ----------------------------- Helper UI -------------------------------- */
 function SectionCard({ title, children }) {
   return (
-    <Card elevation={1} sx={{ height: '100%' }}>
+    <Card elevation={1} className="shell-admin-card" sx={{ height: '100%' }}>
       <CardHeader
         title={<Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{title}</Typography>}
         sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', py: 1, '.MuiCardHeader-title': { fontSize: 14 } }}
@@ -98,10 +101,141 @@ function ModalShell({ open, title, onClose, children, maxWidth = 'md' }) {
   );
 }
 
+/* Cards on the page. Each link opens the action with that key (see actionMap). */
+const SECTIONS = [
+  {
+    title: 'Customer Accounts & Billing',
+    groups: [
+      {
+        items: [
+          { key: 'cab.manage', label: 'Manage Account' },
+          { key: 'cab.newCustomer', label: 'Add New Customer' },
+          { key: 'cab.viewEdit', label: 'View & Edit Customer' },
+          { key: 'cab.invoices', label: 'Generate Invoices' },
+          { key: 'cab.overdue', label: 'Over Due Invoices' },
+          { key: 'cab.prevPayments', label: 'Previous Payments' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Settings',
+    groups: [
+      {
+        items: [
+          { key: 'settings.db', label: 'Database Settings' },
+          { key: 'settings.module', label: 'Modify Module Settings' },
+          { key: 'settings.display', label: 'Display Settings' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Storage Management',
+    groups: [
+      {
+        items: [
+          { key: 'storage.util', label: 'Storage Utilization Report', bold: true },
+          { key: 'storage.newLocation', label: 'Add New Location' },
+          { key: 'storage.newUnit', label: 'Add New Storage Unit' },
+          { key: 'storage.newFacility', label: 'Add New Facility' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'User, Access & Privileges',
+    groups: [
+      {
+        items: [
+          { key: 'uap.userList', label: 'User List', bold: true },
+          { key: 'uap.customerList', label: 'Customer List', bold: true },
+          { key: 'uap.privileges', label: 'Privileges' },
+          { key: 'uap.addUser', label: 'Add New User' },
+          { key: 'uap.assignRole', label: 'Assign Role to User' },
+          { key: 'uap.editRole', label: 'Edit User Role' },
+          { key: 'uap.addDept', label: 'Add New Department' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Data Management',
+    groups: [
+      {
+        heading: 'Export Data',
+        items: [
+          { key: 'dm.export.entry', label: 'Export Data Entry Master' },
+          { key: 'dm.export.location', label: 'Export Location Master' },
+          { key: 'dm.export.fileId', label: 'Export File ID Master' },
+        ],
+      },
+      {
+        heading: 'Upload Data',
+        items: [
+          { key: 'dm.upload.entry', label: 'Upload Data Entry Data' },
+          { key: 'dm.upload.inwardFile', label: 'Upload Bulk Inward Data (File)' },
+          { key: 'dm.upload.inwardBox', label: 'Upload Bulk Inward Data (Box)' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Standard Reports',
+    groups: [
+      {
+        items: [
+          { key: 'reports.standard', label: 'Open Standard Reports' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Custom Reports',
+    groups: [
+      {
+        items: [
+          { key: 'reports.custom', label: 'Open Custom Reports' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Records Management',
+    groups: [
+      {
+        items: [
+          { key: 'rm.inheritRules', label: 'Inherit Disposition Rules', bold: true },
+          { key: 'rm.editRule', label: 'Edit Disposition Rule' },
+          { key: 'rm.inheritHold', label: 'Inherit Hold', bold: true },
+          { key: 'rm.editHolds', label: 'Edit Holds' },
+        ],
+      },
+    ],
+  },
+];
+
+// Links whose name, group or card title contains the text; empty cards drop out.
+function filterSections(text) {
+  const q = text.trim().toLowerCase();
+  if (!q) return SECTIONS;
+  const has = (value) => String(value || '').toLowerCase().includes(q);
+  return SECTIONS.map((section) => ({
+    ...section,
+    groups: has(section.title)
+      ? section.groups
+      : section.groups
+        .map((g) => ({ ...g, items: has(g.heading) ? g.items : g.items.filter((item) => has(item.label)) }))
+        .filter((g) => g.items.length),
+  })).filter((section) => section.groups.length);
+}
+
 /* --------------------------- Main Admin Page ---------------------------- */
 export default function AdminPanel() {
+  const { isShell } = useLayoutMode();
   const [sidebarWidth, setSidebarWidth] = useState(260);
   const [openModal, setOpenModal] = useState(null); // key of modal
+  const [search, setSearch] = useState(''); // shell layout only
 
   // Left sidebar groups (collapsible)
   const [openAssign, setOpenAssign] = useState(true);
@@ -116,6 +250,7 @@ export default function AdminPanel() {
       // Settings
       'settings.db': { title: 'Database Settings', component: <Suspense fallback={<CircularProgress size={20} />}><DatabaseSettings /></Suspense> },
       'settings.module': { title: 'Modify Module Settings' },
+      'settings.display': { title: 'Display Settings' },
 
       // Customer Accounts & Billing
       'cab.manage': { title: 'Manage Account' },
@@ -163,6 +298,68 @@ export default function AdminPanel() {
 
   const current = openModal ? actionMap[openModal] : null;
 
+  const cards = filterSections(isShell ? search : '').map((section) => (
+    <SectionCard key={section.title} title={section.title}>
+      {section.groups.map((group, i) => (
+        <React.Fragment key={group.heading || 'links'}>
+          {group.heading && <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>{group.heading}</Typography>}
+          <List dense sx={i < section.groups.length - 1 ? { mb: 1 } : undefined}>
+            {group.items.map((item) => (
+              <LinkItem key={item.key} primary={item.label} bold={item.bold} onClick={() => handleOpen(item.key)} />
+            ))}
+          </List>
+        </React.Fragment>
+      ))}
+    </SectionCard>
+  ));
+
+  const modal = (
+    <ModalShell
+      open={!!openModal}
+      title={current?.title || 'Details'}
+      onClose={handleClose}
+      maxWidth={openModal === 'settings.db' ? 'lg' : 'md'}
+    >
+      {/* Database Settings renders your full page inside a modal */}
+      {openModal === 'settings.db' ? (
+        <Box sx={{ py: 1 }}>
+          <Suspense fallback={<CircularProgress />}>
+            <DatabaseSettings />
+          </Suspense>
+        </Box>
+      ) : openModal === 'settings.display' ? (
+        <Suspense fallback={<CircularProgress />}>
+          <DisplaySettings />
+        </Suspense>
+      ) : (
+        <Box sx={{ py: 1 }}>
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            This is a placeholder modal for: <b>{current?.title}</b>.
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Replace this with the form, table, or settings UI for this action.
+          </Typography>
+        </Box>
+      )}
+    </ModalShell>
+  );
+
+  // Shell layout: no left navigation; same margins, header and grid as the other pages.
+  if (isShell) {
+    return (
+      <ShellPage>
+        <ShellPageHeader eyebrow="Administration" title="Admin panel" description="Accounts, users, storage, data and system settings." />
+        <SearchPanel plain value={search} onChange={setSearch} placeholder="Search administration" />
+        {cards.length ? (
+          <CardGrid>{cards}</CardGrid>
+        ) : (
+          <Typography sx={{ fontSize: 14, color: 'text.secondary' }}>Nothing matches your search.</Typography>
+        )}
+        {modal}
+      </ShellPage>
+    );
+  }
+
   return (
     <Box sx={{ display: 'flex', height: 'calc(100vh - 0px)' }}>
       {/* Left Sidebar (Resizable) */}
@@ -207,127 +404,12 @@ export default function AdminPanel() {
           <Typography variant="h5" sx={{ mb: 2, fontWeight: 700 }}>Administration</Typography>
 
           <Grid container spacing={2}>
-            {/* Row 1 */}
-            <Grid item xs={12} md={3}>
-              <SectionCard title="Customer Accounts & Billing">
-                <List dense>
-                  <LinkItem primary="Manage Account" onClick={() => handleOpen('cab.manage')} />
-                  <LinkItem primary="Add New Customer" onClick={() => handleOpen('cab.newCustomer')} />
-                  <LinkItem primary="View & Edit Customer" onClick={() => handleOpen('cab.viewEdit')} />
-                  <LinkItem primary="Generate Invoices" onClick={() => handleOpen('cab.invoices')} />
-                  <LinkItem primary="Over Due Invoices" onClick={() => handleOpen('cab.overdue')} />
-                  <LinkItem primary="Previous Payments" onClick={() => handleOpen('cab.prevPayments')} />
-                </List>
-              </SectionCard>
-            </Grid>
-
-            <Grid item xs={12} md={3}>
-              <SectionCard title="Settings">
-                <List dense>
-                  <LinkItem primary="Database Settings" onClick={() => handleOpen('settings.db')} />
-                  <LinkItem primary="Modify Module Settings" onClick={() => handleOpen('settings.module')} />
-                </List>
-              </SectionCard>
-            </Grid>
-
-            <Grid item xs={12} md={3}>
-              <SectionCard title="Storage Management">
-                <List dense>
-                  <LinkItem primary="Storage Utilization Report" bold onClick={() => handleOpen('storage.util')} />
-                  <LinkItem primary="Add New Location" onClick={() => handleOpen('storage.newLocation')} />
-                  <LinkItem primary="Add New Storage Unit" onClick={() => handleOpen('storage.newUnit')} />
-                  <LinkItem primary="Add New Facility" onClick={() => handleOpen('storage.newFacility')} />
-                </List>
-              </SectionCard>
-            </Grid>
-
-            <Grid item xs={12} md={3}>
-              <SectionCard title="User, Access & Privileges">
-                <List dense>
-                  <LinkItem primary="User List" bold onClick={() => handleOpen('uap.userList')} />
-                  <LinkItem primary="Customer List" bold onClick={() => handleOpen('uap.customerList')} />
-                  <LinkItem primary="Privileges" onClick={() => handleOpen('uap.privileges')} />
-                  <LinkItem primary="Add New User" onClick={() => handleOpen('uap.addUser')} />
-                  <LinkItem primary="Assign Role to User" onClick={() => handleOpen('uap.assignRole')} />
-                  <LinkItem primary="Edit User Role" onClick={() => handleOpen('uap.editRole')} />
-                  <LinkItem primary="Add New Department" onClick={() => handleOpen('uap.addDept')} />
-                </List>
-              </SectionCard>
-            </Grid>
-
-            {/* Row 2 */}
-            <Grid item xs={12} md={3}>
-              <SectionCard title="Data Management">
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>Export Data</Typography>
-                <List dense sx={{ mb: 1 }}>
-                  <LinkItem primary="Export Data Entry Master" onClick={() => handleOpen('dm.export.entry')} />
-                  <LinkItem primary="Export Location Master" onClick={() => handleOpen('dm.export.location')} />
-                  <LinkItem primary="Export File ID Master" onClick={() => handleOpen('dm.export.fileId')} />
-                </List>
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>Upload Data</Typography>
-                <List dense>
-                  <LinkItem primary="Upload Data Entry Data" onClick={() => handleOpen('dm.upload.entry')} />
-                  <LinkItem primary="Upload Bulk Inward Data (File)" onClick={() => handleOpen('dm.upload.inwardFile')} />
-                  <LinkItem primary="Upload Bulk Inward Data (Box)" onClick={() => handleOpen('dm.upload.inwardBox')} />
-                </List>
-              </SectionCard>
-            </Grid>
-
-            <Grid item xs={12} md={3}>
-              <SectionCard title="Standard Reports">
-                <List dense>
-                  <LinkItem primary="Open Standard Reports" onClick={() => handleOpen('reports.standard')} />
-                </List>
-              </SectionCard>
-            </Grid>
-
-            <Grid item xs={12} md={3}>
-              <SectionCard title="Custom Reports">
-                <List dense>
-                  <LinkItem primary="Open Custom Reports" onClick={() => handleOpen('reports.custom')} />
-                </List>
-              </SectionCard>
-            </Grid>
-
-            <Grid item xs={12} md={3}>
-              <SectionCard title="Records Management">
-                <List dense>
-                  <LinkItem primary="Inherit Disposition Rules" bold onClick={() => handleOpen('rm.inheritRules')} />
-                  <LinkItem primary="Edit Disposition Rule" onClick={() => handleOpen('rm.editRule')} />
-                  <LinkItem primary="Inherit Hold" bold onClick={() => handleOpen('rm.inheritHold')} />
-                  <LinkItem primary="Edit Holds" onClick={() => handleOpen('rm.editHolds')} />
-                </List>
-              </SectionCard>
-            </Grid>
+            {cards.map((card) => <Grid item xs={12} md={3} key={card.key}>{card}</Grid>)}
           </Grid>
         </Box>
       </Box>
 
-      {/* Modal router */}
-      <ModalShell
-        open={!!openModal}
-        title={current?.title || 'Details'}
-        onClose={handleClose}
-        maxWidth={openModal === 'settings.db' ? 'lg' : 'md'}
-      >
-        {/* Database Settings renders your full page inside a modal */}
-        {openModal === 'settings.db' ? (
-          <Box sx={{ py: 1 }}>
-            <Suspense fallback={<CircularProgress />}>
-              <DatabaseSettings />
-            </Suspense>
-          </Box>
-        ) : (
-          <Box sx={{ py: 1 }}>
-            <Typography variant="body2" sx={{ mb: 1.5 }}>
-              This is a placeholder modal for: <b>{current?.title}</b>.
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Replace this with the form, table, or settings UI for this action.
-            </Typography>
-          </Box>
-        )}
-      </ModalShell>
+      {modal}
     </Box>
   );
 }

@@ -30,6 +30,8 @@
 } from "@mui/material";
   import { fetchWorkflow, listWorkflowSteps, updateStep, publishWorkflow, unpublishWorkflow, insertWorkflowStep } from "./api";
   import { Snackbar, Alert } from "@mui/material";
+  import { useLayoutMode } from "../../../shell/layoutMode";
+  import { SHELL_UI } from "../../../shell/ui";
   import AccountTreeOutlinedIcon from
     "@mui/icons-material/AccountTreeOutlined";
 
@@ -79,6 +81,7 @@
   const SLA_OPTIONS = ["Normal", "High", "Critical"];
 
   export default function SimpleWorkflowConfigurator({ workflowIdParam }) {
+    const { isShell } = useLayoutMode(); // shell: same page margins as the other pages
     const workflowId =
       workflowIdParam || window.location.pathname.split("/").pop();
 
@@ -635,6 +638,7 @@
     // --------- RENDER ----------
     return (
     <Box
+      className={isShell ? "shell-gutter" : undefined}
       sx={{
         display:
           "flex",
@@ -643,13 +647,21 @@
           "column",
 
         minHeight:
-          "100vh",
+          isShell ? "calc(100vh - var(--app-top-offset, 64px))" : "100vh",
 
         bgcolor:
-          "#f4f7fa",
+          isShell ? "transparent" : "#f4f7fa",
 
         color:
           "#29465b",
+
+        ...(isShell && {
+          boxSizing: "border-box",
+          px: SHELL_UI.pagePx,
+          py: 2.5,
+          // The map fills the space under the header; the studio view scrolls.
+          ...(viewMode === "map" && { height: "calc(100dvh - var(--app-top-offset, 64px))", minHeight: 560 }),
+        }),
       }}
     >
         {!header ? (
@@ -681,7 +693,8 @@
     background:
       "linear-gradient(105deg, #174562 0%, #1e6982 58%, #2693a5 100%)",
 
-    borderRadius: 0,
+    borderRadius: isShell ? `${SHELL_UI.radius} ${SHELL_UI.radius} 0 0` : 0,
+    flexShrink: 0,
   }}
 >
   {/* subtle decorative element */}
@@ -1268,7 +1281,7 @@
     py: 0,
     px: 0,
 
-    maxWidth: 1680,
+    maxWidth: isShell ? "none" : 1680,
     width: "100%",
 
     mx: "auto",
@@ -1276,10 +1289,12 @@
 
     flex:
       viewMode === "map"
-        ? "0 0 calc(100dvh - 135px)"
+        ? isShell ? "1 1 0" : "0 0 calc(100dvh - 135px)"
         : 1,
 
-    ...(viewMode === "map" && {
+    ...(viewMode === "map" && isShell && { overflow: "hidden" }),
+
+    ...(viewMode === "map" && !isShell && {
       height: "calc(100dvh - 135px)",
       minHeight: "calc(100dvh - 135px)",
       maxHeight: "calc(100dvh - 135px)",

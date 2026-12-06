@@ -37,6 +37,8 @@ import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import api from "../../../../services/api";
 import GeneratedAppPreview from "./GeneratedAppPreview";
 import ModuleTileGrid from "../../../../components/ModuleTileGrid";
+import { useLayoutMode } from "../../../../shell/layoutMode";
+import { SHELL_UI } from "../../../../shell/ui";
 
 const STORAGE_KEY_BASE = "augmis_ai_simple_builder_v2";
 
@@ -325,6 +327,7 @@ function ConversationBubble({ message }) {
 }
 
 function AISimpleBuilderWorkspace({ appSlug = "", onBack, onAppCreated }) {
+  const { isShell } = useLayoutMode();
   const storageKey = useMemo(() => getDraftStorageKey(appSlug), [appSlug]);
   const restored = useMemo(() => loadDraft(storageKey), [storageKey]);
   const [messages, setMessages] = useState(restored?.messages || [starterMessage]);
@@ -1567,18 +1570,41 @@ const assistantText = [
             ? "Requirements Complete"
             : `Discovery ${questionCount}/${MAX_DISCOVERY_QUESTIONS}`;
 
+  // Shell layout: same left and right margins as the other pages, and the
+  // workspace fills the space under the header. A maximised app uses it all.
+  const inset = isShell && !applicationFullscreen;
+
   return (
-    <Box sx={{ height: "calc(100vh - 72px)", minHeight: 640, bgcolor: "#edf3f8", overflow: "hidden" }}>
+    <Box
+      className={inset ? "shell-gutter" : undefined}
+      sx={{
+        height: isShell ? "calc(100vh - var(--app-top-offset, 72px))" : "calc(100vh - 72px)",
+        minHeight: isShell ? 540 : 640,
+        bgcolor: inset ? "transparent" : "#edf3f8",
+        overflow: "hidden",
+        ...(inset ? { px: SHELL_UI.pagePx, pb: 2.5, boxSizing: "border-box" } : {}),
+      }}
+    >
      {!applicationFullscreen && (
       <Box
         sx={{
           height: 68,
-          px: 2.5,
+          px: inset ? 0 : 2.5,
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          bgcolor: "#fff",
-          borderBottom: "1px solid #dce6ef",
+          gap: inset ? 2 : undefined,
+          bgcolor: inset ? "transparent" : "#fff",
+          borderBottom: inset ? 0 : "1px solid #dce6ef",
+          // The margins leave less room: shorten the title text, never the buttons.
+          // On small screens the row scrolls sideways instead.
+          ...(inset ? {
+            overflowX: { xs: "auto", md: "visible" },
+            "& > .MuiStack-root:first-of-type": { minWidth: { xs: "max-content", md: 0 }, "& > *": { flexShrink: 0 }, "& > :last-child": { minWidth: 0, flexShrink: 1 } },
+            "& > .MuiStack-root:first-of-type .MuiTypography-root": { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+            "& > .MuiStack-root:last-of-type": { flexShrink: 0 },
+            "& .MuiButton-root": { whiteSpace: "nowrap" },
+          } : {}),
         }}
       >
         <Stack direction="row" spacing={1.1} alignItems="center">
@@ -1809,6 +1835,10 @@ const assistantText = [
       : "calc(100% - 68px)",
 
     minHeight: 0,
+
+    ...(inset
+      ? { border: `1px solid ${SHELL_UI.border}`, borderRadius: SHELL_UI.radius, overflow: "hidden", boxSizing: "border-box", bgcolor: "#edf3f8" }
+      : {}),
   }}
 >
       {!applicationFullscreen && (
@@ -2082,6 +2112,7 @@ function AISimpleApplicationsLanding({ onCreate, onOpen }) {
 
   return (
     <ModuleTileGrid
+      compact
       title="AI Applications"
       subtitle="Create, open and refine applications built with AUGMIS AI Simple Application Builder."
       searchPlaceholder="Search AI applications"

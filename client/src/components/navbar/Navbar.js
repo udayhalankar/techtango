@@ -13,6 +13,15 @@ import { AiFillSetting } from "react-icons/ai";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Menu } from "@mui/material";
 import { useLayoutSwitchItems } from "../../shell/LayoutSwitchMenu";
+import { useHiddenMenuItems } from "../../shell/menuSettings";
+
+// Top menu. Keys match shell/navigation.js so Display settings can hide items.
+const CLASSIC_MENU = [
+  { key: "assignments", label: "Assignments", to: "/workflowassignments" },
+  { key: "forms", label: "Forms", to: "/forms" },
+  { key: "ba", label: "Business Automation", to: "/businessautomation" },
+  { key: "rms", label: "RMS", to: "/rms" },
+];
 
 const Navbar = () => {
   const location = useLocation();
@@ -23,6 +32,7 @@ const Navbar = () => {
   const picture = localStorage.getItem("picture");
   const token = localStorage.getItem("token");
 
+  const hiddenMenuItems = useHiddenMenuItems();
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [settingsAnchor, setSettingsAnchor] = React.useState(null);
@@ -253,33 +263,11 @@ const Navbar = () => {
       {/* =============================================================== */}
 
       <nav className="nav-menu">
-        <Link
-          to="/workflowassignments"
-          className="nav-link"
-        >
-          Assignments
-        </Link>
-
-        <Link
-          to="/forms"
-          className="nav-link"
-        >
-          Forms
-        </Link>
-
-        <Link
-          to="/businessautomation"
-          className="nav-link"
-        >
-          Business Automation
-        </Link>
-
-        <Link
-          to="/rms"
-          className="nav-link"
-        >
-          RMS
-        </Link>
+        {CLASSIC_MENU.filter((item) => !hiddenMenuItems.includes(item.key)).map((item) => (
+          <Link key={item.key} to={item.to} className="nav-link">
+            {item.label}
+          </Link>
+        ))}
       </nav>
 
       {/* =============================================================== */}
