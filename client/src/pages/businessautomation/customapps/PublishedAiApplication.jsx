@@ -16,6 +16,7 @@ import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 
 import api from "../../../services/api";
 import GeneratedAppPreview from "../aiappbuilder/simple/GeneratedAppPreview";
+import UploadedAppRuntime from "../appbackend/UploadedAppRuntime";
 
 export default function PublishedAiApplication() {
   const { appSlug = "" } = useParams();
@@ -92,6 +93,13 @@ export default function PublishedAiApplication() {
             frontendSpec &&
             typeof frontendSpec ===
               "object";
+
+          // Uploaded with the App Backend Builder: own runtime below.
+          if (loadedSchema?.ui?.builder === "uploaded") {
+            setApp(loadedApp);
+            setSchema(loadedSchema);
+            return;
+          }
 
           // Advanced/legacy published applications keep their
           // existing runtime routes. The new V2.9.2 published
@@ -264,6 +272,16 @@ export default function PublishedAiApplication() {
           </Button>
         </Paper>
       </Box>
+    );
+  }
+
+  if (schema?.ui?.builder === "uploaded") {
+    return (
+      <UploadedAppRuntime
+        key={app.app_slug}
+        slug={app.app_slug}
+        onBack={() => navigate("/customapps")}
+      />
     );
   }
 

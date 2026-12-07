@@ -152,6 +152,11 @@ export default function CustomApps() {
   =========================================================================== */
 
   const getAppUrl = (item) => {
+    // Uploaded with the App Backend Builder
+    if (item?.schema_json?.ui?.builder === "uploaded") {
+      return `/customapps/${encodeURIComponent(item.app_slug)}`;
+    }
+
     const isSimpleBuilderApp =
       String(
         item?.schema_json?.ui?.builder ||

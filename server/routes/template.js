@@ -11,7 +11,7 @@ router.get('/:tableName', async (req, res) => {
     const result = await pool.query(`
       SELECT column_name, data_type, column_default
       FROM information_schema.columns
-      WHERE table_name = $1
+      WHERE table_schema = current_schema() AND table_name = $1
       ORDER BY ordinal_position;
     `, [tableName]);
 

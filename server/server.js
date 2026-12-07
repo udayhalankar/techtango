@@ -358,6 +358,7 @@ if (experienceLayoutsRoutes) app.use('/api/experiencelayouts', experienceLayouts
 if (experienceBuilderAiRoutes) app.use('/api/experiencebuilder-ai', verifyToken, checkSubscription(BA), experienceBuilderAiRoutes);
 if (aiAppBuilderRoutes) app.use('/api/aiappbuilder', aiAppBuilderRoutes);
 if (aiSimpleAppBuilderRoutes) app.use('/api/aiappbuilder-simple', aiSimpleAppBuilderRoutes);
+app.use('/api/appbackendbuilder', checkSubscription(BA), require('./routes/appBackendBuilder')); // tenant and admin checks inside
 if (swfiRoutes) app.use('/api/simple_workflow_instances', swfiRoutes());
 
 

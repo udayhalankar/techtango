@@ -5,6 +5,7 @@ import {
   Box,
   Typography,
   Button,
+  ListSubheader,
   MenuItem,
   Select,
   InputLabel,
@@ -18,7 +19,11 @@ import api from '../../services/api'; // ← adjust path if needed
 
 const BulkUploader = () => {
   const [tables, setTables] = useState([]);
+  const [appTables, setAppTables] = useState([]); // tables of uploaded applications (App Backend Builder)
   const [selectedTable, setSelectedTable] = useState('');
+  // Those have their own routes, which check the tenant and set the owner on the server.
+  const appTable = appTables.find((t) => `app:${t.slug}:${t.table}` === selectedTable);
+  const appPath = appTable && `/appbackendbuilder/bulk/${encodeURIComponent(appTable.slug)}/${appTable.table}`;
   const [file, setFile] = useState(null);
   const [message, setMessage] = useState(null); // { type: 'info'|'error'|'success', text: string }
   const [uploading, setUploading] = useState(false);
@@ -44,6 +49,7 @@ const BulkUploader = () => {
       }
     };
     loadTables();
+    api.get('/appbackendbuilder/bulk/tables').then((res) => setAppTables(Array.isArray(res.data) ? res.data : [])).catch(() => { /* none for this user */ });
   }, []);
 
   // Parse Excel -> preview
@@ -108,11 +114,11 @@ const BulkUploader = () => {
   const handleDownload = async () => {
     if (!selectedTable) return;
     try {
-      const res = await api.get(`/template/${selectedTable}`, { responseType: 'blob' });
+      const res = await api.get(appPath ? `${appPath}/template` : `/template/${selectedTable}`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `${selectedTable}_template.xlsx`);
+      link.setAttribute('download', `${appTable ? appTable.table : selectedTable}_template.xlsx`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -134,7 +140,7 @@ const BulkUploader = () => {
 
     try {
       setUploading(true);
-      const res = await api.post(`/upload/${selectedTable}`, formData, {
+      const res = await api.post(appPath || `/upload/${selectedTable}`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
@@ -153,7 +159,8 @@ const BulkUploader = () => {
           : status === 403
           ? 'Access denied (no active subscription).'
           : '❌ Upload failed.');
-      setMessage({ type: 'error', text: msg });
+      const rows = (err?.response?.data?.errors || []).slice(0, 10).map((e) => `Row ${e.row}: ${e.message}`).join(' ');
+      setMessage({ type: 'error', text: rows ? `${msg} ${rows}` : msg });
     } finally {
       setUploading(false);
     }
@@ -180,6 +187,13 @@ const BulkUploader = () => {
               setMessage(null);
             }}
           >
+            {appTables.length > 0 && <ListSubheader>Custom applications</ListSubheader>}
+            {appTables.map((t) => (
+              <MenuItem key={`app:${t.slug}:${t.table}`} value={`app:${t.slug}:${t.table}`}>
+                {t.app}: {t.label}
+              </MenuItem>
+            ))}
+            {appTables.length > 0 && <ListSubheader>Database tables</ListSubheader>}
             {tables.map((t) => (
               <MenuItem key={t} value={t}>
                 {t}

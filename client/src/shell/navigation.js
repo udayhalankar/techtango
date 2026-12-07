@@ -40,7 +40,7 @@ export const MODULES = [
     prefixes: [
       "/businessautomation", "/homelayout", "/datatablebuilder", "/tables",
       "/experiencebuilder", "/experiencebuilderv2", "/enterpriseexperiencebuilder", "/enterpriseexperience", "/aiexperiencebuilder",
-      "/aiappbuilder", "/aicrudapp", "/aidashboardapp", "/customapps",
+      "/aiappbuilder", "/aicrudapp", "/aidashboardapp", "/customapps", "/appbackendbuilder",
       "/workflowmanager", "/wfmod", "/wfdesigner", "/workflow-designer", "/wflibrary",
       "/simplewfb", "/bulkuploader", "/uicreator", "/dashboardbuilder",
       "/sampledashboard1", "/crudwebpage", "/charts", "/baasidenav",
@@ -83,6 +83,7 @@ const PAGE_TITLES = {
   "/enterpriseexperience": "Enterprise experience",
   "/experiencebuilderv2": "Experience builder",
   "/aiappbuilder": "AI app builder",
+  "/appbackendbuilder": "App backend builder",
   "/workflowmanager": "Workflow manager",
   "/wfdesigner": "Workflow designer",
   "/wflibrary": "Workflow library",

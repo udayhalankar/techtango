@@ -1982,6 +1982,24 @@ async function generateSchemaFromAi(appName, requirement, builderSpec = null, ap
 
 router.use(verifyToken, checkSubscription("Business Automation"));
 
+// Uploaded applications (App Backend Builder) are only listed and marked as
+// favourite here. Everything else goes through /api/appbackendbuilder, which
+// checks administrators, the tenant and the security scan.
+router.param("appSlug", async (req, res, next, appSlug) => {
+  try {
+    if (/^\/published\/|\/favorite\/?$/.test(req.path)) return next();
+    const { rows } = await pool.query(
+      `SELECT 1 FROM aiappbuilder_applications
+        WHERE app_slug = $1 AND schema_json->'ui'->>'builder' = 'uploaded'`,
+      [String(appSlug)]
+    );
+    if (!rows.length) return next();
+    return res.status(403).json({ error: "This application is managed in the App Backend Builder." });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 // B4 Pass 2: proof issuance is tenant-admin-only and uses live DB identity.
 // These paths are BEFORE generic /:appSlug routes and never expose raw records.
 router.post("/augmis/tenant-proof", async (req, res) => {
@@ -2059,6 +2077,7 @@ router.get("/", async (req, res) => {
           a.date_modified
         FROM aiappbuilder_applications a
         WHERE ${scope.sql}
+          AND COALESCE(a.schema_json->'ui'->>'builder', '') <> 'uploaded'
         ORDER BY a.id DESC
       `,
       scope.values

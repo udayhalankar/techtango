@@ -11,6 +11,7 @@ const router = express.Router();
  */
 
 async function fetchColumns(schema, table) {
+  if (schema.toLowerCase() === 'app_backend') return []; // uploaded applications have their own, tenant-checked API
   const { rows } = await pool.query(
     `
     SELECT

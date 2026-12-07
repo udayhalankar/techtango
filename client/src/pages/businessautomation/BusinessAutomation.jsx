@@ -18,6 +18,7 @@ import IntegrationInstructionsIcon from "@mui/icons-material/IntegrationInstruct
 import LibraryBooksIcon from "@mui/icons-material/LibraryBooks";
 import AccountTreeIcon from "@mui/icons-material/AccountTree";
 import WebAssetOutlinedIcon from "@mui/icons-material/WebAssetOutlined";
+import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import ModuleTileGrid from "../../components/ModuleTileGrid";
 
 const tiles = [
@@ -35,6 +36,13 @@ const tiles = [
   //   Icon: DesignServicesIcon,
   //   iconColor: "#7c3aed",
   // },
+  {
+    label: "App Backend Builder",
+    desc: "Upload your HTML app. We add the database, APIs and sign-in",
+    to: "/appbackendbuilder",
+    Icon: DnsOutlinedIcon,
+    iconColor: "#0f766e",
+  },
   {
     label: "Enterprise Experience Builder",
     desc: "Create Pages",

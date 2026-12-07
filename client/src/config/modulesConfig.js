@@ -34,6 +34,8 @@ import UICreator from "../pages/businessautomation/UiCreator";
 import HomeLayout from "../layout/HomeLayout";
 import TableCreator from "../pages/businessautomation/TableCreator";
 import ChartBuilder from "../pages/businessautomation/ChartBuilder";
+import AppBackendBuilder from "../pages/businessautomation/appbackend/AppBackendBuilder";
+import AppBackendDesigner from "../pages/businessautomation/appbackend/AppBackendDesigner";
 import CustomApps from  "../pages/businessautomation/customapps/CustomApps";
 import DBSettings from "../pages/admin/DatabaseSettings";
 import AdminPanel from "../pages/admin/AdminPanel";
@@ -108,6 +110,8 @@ EnterpriseExperienceBuilder: {
   AIAppBuilder: { path: "/aiappbuilder", component: AIAppBuilder, protected: true, moduleId: 8, moduleName: "Business Automation" },
   AIAppBuilderCrudView: { path: "/aicrudapp/:id", component: AIAppBuilder, protected: true, moduleId: 8, moduleName: "Business Automation" },
   AIAppBuilderDashboardView: { path: "/aidashboardapp/:id", component: AIAppBuilder, protected: true, moduleId: 8, moduleName: "Business Automation" },
+  AppBackendBuilder: { path: "/appbackendbuilder", component: AppBackendBuilder, protected: true, moduleId: 8, moduleName: "Business Automation" },
+  AppBackendDesigner: { path: "/appbackendbuilder/:id", component: AppBackendDesigner, protected: true, moduleId: 8, moduleName: "Business Automation" },
   CustomApps: { path: "/customapps", component: CustomApps, protected: true, moduleId: 8, moduleName: "Business Automation" },
   WorkflowManager: { path: "/workflowmanager", component: WorkflowManager, protected: true, moduleId: 8, moduleName: "Business Automation" },
   CreateWorkflowModal: { path: "/wfmod", component: CreateWorkflowModal, protected: true, moduleId: 8, moduleName: "Business Automation" },

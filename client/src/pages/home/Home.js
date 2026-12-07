@@ -143,6 +143,11 @@ export default function Home() {
   const getPublishedApplicationUrl = (
     app
   ) => {
+    // Uploaded with the App Backend Builder
+    if (app?.schema_json?.ui?.builder === "uploaded") {
+      return `/customapps/${encodeURIComponent(app.app_slug)}`;
+    }
+
     const isSimpleBuilderApp =
       String(
         app?.schema_json?.ui

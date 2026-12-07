@@ -1,5 +1,6 @@
 const { parseExcelBuffer } = require('../utils/excelParser');
 const pool = require('../db');
+const { isWriteBlockedTable, isWritableColumn } = require('../security/tableGuard');
 const fs   = require('fs');
 const path = require('path');
 const os   = require('os');
@@ -62,7 +63,7 @@ async function ensureUploadsDir() {
 const getTableColumns = async (table) => {
   const result = await pool.query(`
     SELECT column_name FROM information_schema.columns
-    WHERE table_name = $1
+    WHERE table_schema = current_schema() AND table_name = $1
     ORDER BY ordinal_position
   `, [table]);
   return result.rows.map(r => r.column_name);
@@ -74,6 +75,8 @@ exports.handleUpload = async (req, res) => {
   const table = req.params.tableName;
   const fileBuffer = req.file?.buffer;
   if (!fileBuffer) return res.status(400).json({ error: 'No file uploaded' });
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) return res.status(400).json({ error: 'Invalid table name' });
+  if (isWriteBlockedTable(table)) return res.status(403).json({ error: 'This table cannot be filled with the Bulk Uploader' });
 
   try {
     const { headers, rows } = await parseExcelBuffer(fileBuffer);
@@ -86,7 +89,7 @@ exports.handleUpload = async (req, res) => {
     // Fetch actual table columns from DB
     const validColumns = await getTableColumns(table);
     // Ensure all headers are valid columns
-    const invalidCols = headers.filter(col => !validColumns.includes(col));
+    const invalidCols = headers.filter(col => !validColumns.includes(col) || !isWritableColumn(col));
     if (invalidCols.length > 0) {
       return res.status(400).json({
         error: 'Invalid columns in Excel',
@@ -98,7 +101,7 @@ exports.handleUpload = async (req, res) => {
 
     // Prepare INSERT query
     const placeholders = headers.map((_, i) => `$${i + 1}`).join(', ');
-    const insertQuery = `INSERT INTO ${table} (${headers.join(',')}) VALUES (${placeholders})`;
+    const insertQuery = `INSERT INTO "${table}" (${headers.map((h) => `"${h}"`).join(',')}) VALUES (${placeholders})`;
 
     let insertedCount = 0;
 
