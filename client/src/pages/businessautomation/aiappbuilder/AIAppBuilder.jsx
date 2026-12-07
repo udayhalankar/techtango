@@ -45,6 +45,7 @@ import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
 import DashboardCustomizeRoundedIcon from "@mui/icons-material/DashboardCustomizeRounded";
 import api from "../../../services/api";
+import DatabaseNameField, { useDatabaseName } from "../../../components/DatabaseNameField";
 import ReusableFormModal from "../../../components/ReusableFormModal";
 
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 15, 20, 25];
@@ -987,7 +988,8 @@ const createDefaultTextBlock = () => ({
 
 const CreateApplicationDialog = ({ open, onClose, onCreate }) => {
   const [appName, setAppName] = useState("");
-  const [tableName, setTableName] = useState("");
+  const db = useDatabaseName(appName);
+  const resetDatabaseName = db.reset;
   const [sourceTable, setSourceTable] = useState("");
   const [sourceTables, setSourceTables] = useState([]);
   const [requirement, setRequirement] = useState("");
@@ -1016,6 +1018,7 @@ useEffect(() => {
   if (!open) return;
 
   setError("");
+  resetDatabaseName();
 
   setFields([
     createDefaultField(1),
@@ -1038,7 +1041,7 @@ useEffect(() => {
 
   setDependencies([]);
   setValidationRules([]);
-}, [open]);
+}, [open, resetDatabaseName]);
 
   useEffect(() => {
     if (!open || appType !== "dashboard") return;
@@ -1284,6 +1287,10 @@ const validateDashboardBuilder = (cards, charts, tablesConfig, tables) => {
       setError("Application name is required");
       return;
     }
+    if (!db.ok) {
+      setError(db.message || "Database name is required");
+      return;
+    }
     if (isDataViewApp && appType !== "dashboard" && !sourceTable.trim()) {
           setError("Source table is required for chart, report, calendar and booking chart apps.");
     return;
@@ -1397,6 +1404,7 @@ const validateDashboardBuilder = (cards, charts, tablesConfig, tables) => {
 
         onCreate?.({
           appName: trimmedName,
+          databaseName: db.name,
           requirement: requirement.trim(),
           appType,
           sourceTable: sourceTable.trim(),
@@ -1502,12 +1510,7 @@ const validateDashboardBuilder = (cards, charts, tablesConfig, tables) => {
                   </Grid>
 
                   <Grid item xs={12} md={isDataViewApp ? 3 : 4}>
-                    <CompactTextField
-                      label="Table Name"
-                      value={tableName}
-                      onChange={(event) => setTableName(event.target.value)}
-                      helperText="Backend sanitizes and prefixes with cust_."
-                    />
+                    <DatabaseNameField db={db} required={false} label="Database Name *" sx={compactTextFieldSx} />
                   </Grid>
 
                   <Grid item xs={12}>
@@ -2156,7 +2159,7 @@ const validateDashboardBuilder = (cards, charts, tablesConfig, tables) => {
 
 };
 
-const SchemaReviewDialog = ({ open, onClose, appName, schema, requirement, onSave }) => {
+const SchemaReviewDialog = ({ open, onClose, appName, databaseName, schema, requirement, onSave }) => {
   const [schemaText, setSchemaText] = useState("");
   const [error, setError] = useState("");
 
@@ -2199,7 +2202,7 @@ const SchemaReviewDialog = ({ open, onClose, appName, schema, requirement, onSav
                 {requirement || "No requirement text provided."}
               </Typography>
               <Typography sx={{ fontSize: 12, color: "#5f6f8a" }}>
-                Fields: {(schema?.fields || []).length} | Table: {schema?.tableName || "cust_app"}
+                Fields: {(schema?.fields || []).length} | Table: cust_{databaseName}
               </Typography>
             </Stack>
           </Paper>
@@ -2369,7 +2372,7 @@ export default function AIAppBuilder() {
   const safePage = Math.max(1, Math.min(page, totalPages));
   const pageRecords = filteredRecords.slice((safePage - 1) * rowsPerPage, safePage * rowsPerPage);
 
-  const handleCreateApplication = async ({ appName, requirement, appType, sourceTable, builderSpec }) => {
+  const handleCreateApplication = async ({ appName, databaseName, requirement, appType, sourceTable, builderSpec }) => {
     setLoading(true);
     try {
       const generated = await api.post("/aiappbuilder/generate", {
@@ -2381,6 +2384,7 @@ export default function AIAppBuilder() {
             });
       setPendingApplication({
         appName,
+        databaseName,
         requirement,
         appType,
         builderSpec,
@@ -2401,6 +2405,7 @@ export default function AIAppBuilder() {
     try {
       const payload = {
         appName: pendingApplication.appName,
+        databaseName: pendingApplication.databaseName,
         requirement: pendingApplication.requirement,
         schema: schemaDraft,
       };
@@ -3114,6 +3119,7 @@ const renderSelectedApplication = () => {
           setPendingApplication(null);
         }}
         appName={pendingApplication?.appName || ""}
+        databaseName={pendingApplication?.databaseName || ""}
         requirement={pendingApplication?.requirement || ""}
         schema={pendingApplication?.schema || {}}
         onSave={handleConfirmSchema}

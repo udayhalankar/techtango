@@ -3,7 +3,9 @@ const express = require("express");
 
 const router = express.Router();
 const pool = require("../db");
-const { ensureRegistry, isUploadedTable } = require("../security/tenantTables");
+const { ensureRegistry, isUploadedTable, isCustomTable, tableScope, TableAccessError } = require("../security/tenantTables");
+const { chooseName, cleanName } = require("../services/databaseName");
+const { ensureSchema: ensureUploadedApps } = require("../services/appbackend/store");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { checkSubscription } = require("../middleware/checkSubscription");
 const augmisBridge = require("../services/augmisBridge");
@@ -1328,6 +1330,50 @@ async function isTableAccessibleToRequest(tableName, req) {
   return Boolean(rows.length);
 }
 
+/**
+ * The rows that an application shows, from its own table or from a source table of a
+ * dashboard, chart, report or calendar. Source tables may be any cust_ table, registered
+ * or not: tableScope() gives only the rows of the user's tenant and refuses tables of
+ * other tenants. Source tables are only read here, never created or changed.
+ */
+async function readApplicationRows(app, schema, tableName, req) {
+  const own = tableName === app.table_name;
+  const conditions = [];
+  const params = [];
+  let from = `"${tableName}"`;
+
+  if (own) {
+    await ensureAppTable(tableName, schema);
+  } else if (isCustomTable(tableName)) {
+    try {
+      from = (await tableScope(req, tableName)).from;
+    } catch (error) {
+      if (error instanceof TableAccessError) {
+        error.message = `Table ${tableName}: ${error.message}`;
+      }
+      throw error;
+    }
+  } else if (!(await isTableAccessibleToRequest(tableName, req))) {
+    throw new TableAccessError(403, `Table ${tableName} is not available in your tenant.`);
+  }
+
+  const columns = await getTableColumns(tableName);
+  if (columns.has("is_deleted")) {
+    conditions.push("COALESCE(is_deleted, false) = false");
+  }
+  if (columns.has("tenant_id") && (own || !isCustomTable(tableName))) {
+    params.push(req.user?.tenant_id ?? 1);
+    conditions.push(`tenant_id = $${params.length}`);
+  }
+
+  const { rows } = await pool.query(
+    `SELECT * FROM ${from} ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""} ORDER BY 1 DESC`,
+    params
+  );
+  const relationships = collectRelationships(schema);
+  return rows.map((row) => mergeRowWithRelationships(row, relationships));
+}
+
 async function getTableColumns(tableName) {
   const { rows } = await pool.query(
     `
@@ -2094,6 +2140,20 @@ router.get("/", async (req, res) => {
   }
 });
 
+// Is this database name free for a new application?
+router.get("/database-name", async (req, res) => {
+  try {
+    await ensureTables();
+    await ensureUploadedApps();
+    const name = await chooseName(pool, cleanName(req.query.name), "");
+    res.json({ available: true, name, tableName: `cust_${name}` });
+  } catch (error) {
+    if (error instanceof TableAccessError) return res.json({ available: false, message: error.message });
+    console.error("[AIAPPBUILDER_DATABASE_NAME]", error);
+    res.status(500).json({ error: "The database name could not be checked." });
+  }
+});
+
 router.get("/source-tables", async (req, res) => {
   try {
     await ensureTables();
@@ -2447,9 +2507,12 @@ router.post("/", async (req, res) => {
     const requirement = String(req.body?.requirement || "").trim();
     const schema = normalizeSchema(req.body?.schema || {}, appName || "New Application", requirement);
     const appSlug = slugify(req.body?.appSlug || schema.appSlug || appName);
-    const tableName = `cust_${appSlug}`;
     if (!appName) return res.status(400).json({ error: "appName is required" });
-    if (await isUploadedTable(tableName)) return res.status(409).json({ error: "An application with this name already exists." });
+    await ensureUploadedApps();
+    const { rows: sameName } = await pool.query("SELECT 1 FROM aiappbuilder_applications WHERE app_slug = $1", [appSlug]);
+    if (sameName.length) return res.status(409).json({ error: "An application with this name already exists. Choose another application name." });
+    // The table is always a new one: see services/databaseName.js.
+    const tableName = `cust_${await chooseName(pool, req.body?.databaseName, appSlug)}`;
 
     const { rows } = await pool.query(
       `INSERT INTO aiappbuilder_applications (app_name, app_slug, table_name, requirement, schema_json, created_by, tenant_id)
@@ -2469,7 +2532,8 @@ router.post("/", async (req, res) => {
     await syncRelationshipMetadata(rows[0], rows[0]?.schema_json || schema);
     res.status(201).json(rows[0]);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    if (error.code === "23505") return res.status(409).json({ error: "An application with this name or database name already exists." });
+    res.status(error instanceof TableAccessError ? error.status : 500).json({ error: error.message });
   }
 });
 
@@ -2568,7 +2632,7 @@ router.patch("/:appSlug/schema", async (req, res) => {
       [
         String(mergedSchema.appName || app.app_name || "").trim() || app.app_name,
         String(mergedSchema.description || app.requirement || "").trim() || null,
-        JSON.stringify(mergedSchema),
+        JSON.stringify({ ...mergedSchema, appSlug: app.app_slug, tableName: app.table_name }),
         app.id,
       ]
     );
@@ -2666,48 +2730,7 @@ router.get("/:appSlug/records", async (req, res) => {
       const dashboardRows = {};
 
       for (const tableName of uniqueTables) {
-        if (tableName === app.table_name || tableName.startsWith("cust_")) {
-          await ensureAppTable(tableName, tableName === app.table_name ? schema : null);
-        }
-        const targetColumns = await getTableColumns(tableName);
-        if (
-          tableName !== app.table_name &&
-          !(await isTableAccessibleToRequest(tableName, req))
-        ) {
-          return res.status(403).json({
-            error: `Table ${tableName} is not available in your tenant.`,
-          });
-        }
-
-        const conditions = [];
-        const params = [];
-
-        if (targetColumns.has("is_deleted")) {
-          conditions.push("COALESCE(is_deleted, false) = false");
-        }
-
-        if (targetColumns.has("tenant_id")) {
-          params.push(req.user?.tenant_id ?? 1);
-          conditions.push(`tenant_id = $${params.length}`);
-        }
-
-        const whereSql = conditions.length
-          ? `WHERE ${conditions.join(" AND ")}`
-          : "";
-
-        const { rows } = await pool.query(
-          `
-            SELECT *
-            FROM "${tableName}"
-            ${whereSql}
-            ORDER BY 1 DESC
-          `,
-          params
-        );
-
-        dashboardRows[tableName] = rows.map((row) =>
-          mergeRowWithRelationships(row, collectRelationships(schema))
-        );
+        dashboardRows[tableName] = await readApplicationRows(app, schema, tableName, req);
       }
 
       return res.json(dashboardRows);
@@ -2724,48 +2747,11 @@ router.get("/:appSlug/records", async (req, res) => {
       });
     }
 
-    if (targetTable === app.table_name || targetTable.startsWith("cust_")) {
-      await ensureAppTable(targetTable, targetTable === app.table_name ? schema : null);
-    }
-    if (
-      targetTable !== app.table_name &&
-      !(await isTableAccessibleToRequest(targetTable, req))
-    ) {
-      return res.status(403).json({
-        error: `Table ${targetTable} is not available in your tenant.`,
-      });
-    }
-
-    const targetColumns = await getTableColumns(targetTable);
-    const relationships = collectRelationships(schema);
-    const conditions = [];
-    const params = [];
-
-    if (targetColumns.has("is_deleted")) {
-      conditions.push("COALESCE(is_deleted, false) = false");
-    }
-
-    if (targetColumns.has("tenant_id")) {
-      params.push(req.user?.tenant_id ?? 1);
-      conditions.push(`tenant_id = $${params.length}`);
-    }
-
-    const whereSql = conditions.length
-      ? `WHERE ${conditions.join(" AND ")}`
-      : "";
-
-    const { rows } = await pool.query(
-      `
-        SELECT *
-        FROM "${targetTable}"
-        ${whereSql}
-        ORDER BY 1 DESC
-      `,
-      params
-    );
-
-    res.json(rows.map((row) => mergeRowWithRelationships(row, relationships)));
+    res.json(await readApplicationRows(app, schema, targetTable, req));
   } catch (error) {
+    if (error instanceof TableAccessError) {
+      return res.status(error.status).json({ error: error.message });
+    }
     console.error("[AIAPPBUILDER_RECORDS_ERROR]", error);
     res.status(500).json({ error: error.message });
   }

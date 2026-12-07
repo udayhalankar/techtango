@@ -271,7 +271,7 @@ export default function AppBackendDesigner() {
           <TextField size="small" label="Description" value={form.description} onChange={(e) => edit({ description: e.target.value })} inputProps={{ maxLength: 300 }} />
         </Box>
         <Typography sx={{ mt: 2, fontSize: 13.5, color: SHELL_UI.muted }}>
-          {app.summary.pages.length} page{app.summary.pages.length === 1 ? "" : "s"}, {app.summary.files} files, {(app.summary.bytes / 1048576).toFixed(1)} MB
+          Database name: {app.databaseName}. {app.summary.pages.length} page{app.summary.pages.length === 1 ? "" : "s"}, {app.summary.files} files, {(app.summary.bytes / 1048576).toFixed(1)} MB
         </Typography>
         {app.summary.notes.map((n) => <Alert key={n} severity="info" sx={{ mt: 1.5 }}>{n}</Alert>)}
       </Section>

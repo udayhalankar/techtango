@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildScope, isCustomTable } = require('../security/tenantTables');
 const { tableName } = require('../services/appbackend/tables');
+const { cleanName, chooseName } = require('../services/databaseName');
 
 const info = { exists: true, hasTenant: true, owner: null, uploaded: false };
 const status = (code) => (e) => e.status === code;
@@ -60,6 +61,20 @@ test('table names of uploaded applications', () => {
   assert.equal(tableName('EPD Dashboard', 'inspections'), 'cust_epd_dashboard_inspections');
   assert.equal(tableName('EPD Dashboard', 'inspections', 2), 'cust_epd_dashboard_inspections_2');
   assert.equal(tableName('تطبيق', 'x'), 'cust_app_x');
+  assert.equal(tableName('sampledb1234'), 'cust_sampledb1234');
+  assert.ok(tableName('a'.repeat(40), 'b'.repeat(100), 12).startsWith(`cust_${'a'.repeat(40)}_b`));
   const long = tableName('a'.repeat(100), 'b'.repeat(100), 12);
   assert.ok(long.length <= 63 && long.endsWith('_12'));
+});
+
+test('database names are checked, and names in use are refused', async () => {
+  assert.equal(cleanName(' SampleDB1234 '), 'sampledb1234');
+  assert.equal(cleanName('cust_sampledb1234'), 'sampledb1234');
+  for (const bad of ['', 'a b', 'a"; drop table users; --', '_a', 'a_', 'a__b', 'x'.repeat(41)]) assert.throws(() => cleanName(bad), { status: 400 }, bad);
+  const used = new Set(['invoices', 'my_app']);
+  const db = { query: async (_sql, [, name]) => ({ rows: [{ taken: used.has(name) }] }) };
+  assert.equal(await chooseName(db, 'sampledb1234', 'My app'), 'sampledb1234');
+  assert.equal(await chooseName(db, '', 'My app'), 'my_app_2');
+  await assert.rejects(chooseName(db, 'Invoices', 'x'), { status: 409, message: /invoices_2 is free/ });
+  await assert.rejects(chooseName(db, 'audits', 'x'), { status: 409 }); // cust_audits is a log table
 });

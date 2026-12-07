@@ -34,6 +34,7 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
+import { buildChartData, buildPieData, legendProps, pieLegendProps, valueOf, xAxisProps } from "./chartData";
 
 /* =========================================================
    Helpers
@@ -70,73 +71,6 @@ const formatValue = (value) => {
     return value.toLocaleString();
   }
   return String(value);
-};
-
-const isNumeric = (value) => {
-  if (value === null || value === undefined || value === "") return false;
-  return !Number.isNaN(Number(value));
-};
-
-const aggregateData = ({
-  rows,
-  xField,
-  yField,
-  aggregate = "count",
-  groupBy,
-}) => {
-  if (!xField) return [];
-
-  const grouped = new Map();
-
-  rows.forEach((row) => {
-    const xValue = row?.[xField];
-    if (xValue === undefined || xValue === null || xValue === "") return;
-
-    const xKey = String(xValue);
-    const groupValue =
-      groupBy && row?.[groupBy] !== undefined && row?.[groupBy] !== null
-        ? String(row[groupBy])
-        : "Value";
-
-    if (!grouped.has(xKey)) {
-      grouped.set(xKey, {});
-    }
-
-    const bucket = grouped.get(xKey);
-
-    if (!bucket[groupValue]) {
-      bucket[groupValue] = {
-        count: 0,
-        sum: 0,
-      };
-    }
-
-    bucket[groupValue].count += 1;
-
-    if (yField && isNumeric(row[yField])) {
-      bucket[groupValue].sum += Number(row[yField]);
-    }
-  });
-
-  const result = [];
-
-  Array.from(grouped.entries())
-    .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
-    .forEach(([key, value]) => {
-      const row = { name: key };
-
-      Object.entries(value).forEach(([groupKey, stats]) => {
-        if (aggregate === "sum") {
-          row[groupKey] = stats.sum;
-        } else {
-          row[groupKey] = stats.count;
-        }
-      });
-
-      result.push(row);
-    });
-
-  return result;
 };
 
 /* =========================================================
@@ -223,22 +157,10 @@ export default function ChartAppRenderer({ schema, records = [] }) {
     return Object.keys(rows[0]);
   }, [rows]);
 
-  const chartData = useMemo(
-    () =>
-      aggregateData({
-        rows,
-        xField,
-        yField,
-        aggregate,
-        groupBy,
-      }),
+  const { data: chartData, series: seriesKeys } = useMemo(
+    () => buildChartData(rows, { xField, yField, aggregate, groupBy }),
     [rows, xField, yField, aggregate, groupBy]
   );
-
-  const seriesKeys = useMemo(() => {
-    if (!chartData.length) return [];
-    return Object.keys(chartData[0]).filter((key) => key !== "name");
-  }, [chartData]);
 
   const totalRecords = rows.length;
   const totalGroups = chartData.length;
@@ -269,15 +191,17 @@ export default function ChartAppRenderer({ schema, records = [] }) {
         <ResponsiveContainer width="100%" height={420}>
           <LineChart data={chartData}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-            <XAxis dataKey="name" />
+            <XAxis dataKey="name" {...xAxisProps(chartData.length)} />
             <YAxis />
             <Tooltip />
-            <Legend />
+            <Legend {...legendProps} />
             {seriesKeys.map((key, index) => (
               <Line
                 key={key}
                 type="monotone"
-                dataKey={key}
+                name={key}
+                dataKey={valueOf(key)}
+                connectNulls
                 stroke={CHART_COLORS[index % CHART_COLORS.length]}
                 strokeWidth={3}
               />
@@ -288,22 +212,20 @@ export default function ChartAppRenderer({ schema, records = [] }) {
     }
 
     if (chartType === "pie") {
-      const pieData = chartData.map((item) => ({
-        name: item.name,
-        value: Number(item[seriesKeys[0]] || 0),
-      }));
+      const pieData = buildPieData(rows, { xField, yField, aggregate });
 
       return (
         <ResponsiveContainer width="100%" height={420}>
           <RePieChart>
             <Tooltip />
-            <Legend />
+            <Legend {...pieLegendProps} />
             <Pie
               data={pieData}
               dataKey="value"
               nameKey="name"
-              outerRadius={150}
-              label
+              outerRadius="80%"
+              label={pieData.length <= 8}
+              labelLine={pieData.length <= 8}
             >
               {pieData.map((entry, index) => (
                 <Cell
@@ -322,14 +244,15 @@ export default function ChartAppRenderer({ schema, records = [] }) {
       <ResponsiveContainer width="100%" height={420}>
         <BarChart data={chartData}>
           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-          <XAxis dataKey="name" />
+          <XAxis dataKey="name" {...xAxisProps(chartData.length)} />
           <YAxis />
           <Tooltip />
-          <Legend />
+          <Legend {...legendProps} />
           {seriesKeys.map((key, index) => (
             <Bar
               key={key}
-              dataKey={key}
+              name={key}
+              dataKey={valueOf(key)}
               fill={CHART_COLORS[index % CHART_COLORS.length]}
               radius={[6, 6, 0, 0]}
             />

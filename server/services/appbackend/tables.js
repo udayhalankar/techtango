@@ -1,32 +1,36 @@
 // server/services/appbackend/tables.js
 // The tables of uploaded applications. They follow the rule for all custom
-// applications: each list is a table cust_<application>_<list> with the same columns
+// applications: each list is a table cust_<database name>_<list> (or cust_<database name>,
+// if the application has one list when it is built) with the same columns
 // as the tables of the AI App Builder, and it is in the registry
 // (aiappbuilder_applications and aiappbuilder_application_tables).
 const { DEFAULT_TENANT } = require('../../security/tenantTables');
+const { suggestName } = require('../databaseName');
 
 const MAX_NAME = 63; // PostgreSQL limit
 const word = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 const builtTables = (side) => (side?.design?.tables || []).filter((t) => t.include);
 
-/** cust_<application>_<list>; no > 1 gives the next name to try. */
-function tableName(appName, listName, no = 1) {
+/** cust_<database name>_<list>, or without a list cust_<database name>; no > 1 gives the next name to try. */
+function tableName(dbName, listName, no = 1) {
   const suffix = no > 1 ? `_${no}` : '';
-  const list = word(listName).slice(0, 30) || 'data';
-  const app = (word(appName) || 'app').slice(0, MAX_NAME - 'cust_'.length - 1 - list.length - suffix.length).replace(/_+$/, '');
-  return `cust_${app}_${list}${suffix}`;
+  const start = `cust_${suggestName(dbName)}`;
+  if (!listName) return start + suffix;
+  const list = word(listName).slice(0, Math.min(30, MAX_NAME - start.length - 1 - suffix.length)).replace(/_+$/, '') || 'data';
+  return `${start}_${list}${suffix}`;
 }
 
-async function freeName(db, appName, listName) {
+async function freeName(db, app, listName) {
   for (let no = 1; no < 1000; no += 1) {
-    const name = tableName(appName, listName, no);
+    const name = tableName(app.db_name, listName, no);
+    // The registry row of this application can hold the name already: see registerMain().
     const { rows: [r] } = await db.query(
       `SELECT to_regclass(format('public.%I', $1::text)) IS NOT NULL
-           OR EXISTS (SELECT 1 FROM aiappbuilder_applications WHERE table_name = $1)
-           OR EXISTS (SELECT 1 FROM aiappbuilder_application_tables WHERE table_name = $1) AS taken`, [name]);
+           OR EXISTS (SELECT 1 FROM aiappbuilder_applications WHERE table_name = $1 AND id IS DISTINCT FROM $2)
+           OR EXISTS (SELECT 1 FROM aiappbuilder_application_tables WHERE table_name = $1) AS taken`, [name, app.listing_id]);
     if (!r.taken) return name;
   }
-  throw new Error(`No free table name for ${appName} / ${listName}`);
+  throw new Error(`No free table name for ${app.db_name} / ${listName}`);
 }
 
 function tableRef(app, name) {
@@ -37,7 +41,7 @@ function tableRef(app, name) {
 
 /** The row of the application in aiappbuilder_applications. Whether the application runs, and for whom, is decided by app_backend.apps. */
 async function ensureListing(db, app, userId) {
-  const schema = JSON.stringify({ appMode: 'uploaded', description: app.description, ui: { builder: 'uploaded' } });
+  const schema = JSON.stringify({ appMode: 'uploaded', description: app.description, databaseName: app.db_name, ui: { builder: 'uploaded' } });
   if (app.listing_id) {
     const r = await db.query('UPDATE aiappbuilder_applications SET app_name = $2, requirement = $3, schema_json = $4, date_modified = now() WHERE id = $1 AND tenant_id = $5',
       [app.listing_id, app.name, app.description, schema, app.tenant_id]);
@@ -45,24 +49,24 @@ async function ensureListing(db, app, userId) {
   }
   // The table name is replaced by registerMain() as soon as there is a table.
   const { rows } = await db.query(`INSERT INTO aiappbuilder_applications (app_name, app_slug, table_name, requirement, schema_json, status, created_by, tenant_id)
-    VALUES ($1, $2, $3, $4, $5, 'unpublished', $6, $7) RETURNING id`, [app.name, app.slug, `cust_${app.slug}`, app.description, schema, userId, app.tenant_id]);
+    VALUES ($1, $2, $3, $4, $5, 'unpublished', $6, $7) RETURNING id`, [app.name, app.slug, tableName(app.db_name), app.description, schema, userId, app.tenant_id]);
   app.listing_id = rows[0].id;
   await db.query('UPDATE app_backend.apps SET listing_id = $2 WHERE id = $1', [app.id, app.listing_id]);
 }
 
 /** The registry has room for one table per application: the first one, or a reserved name if there is none. */
 async function registerMain(db, app, tables) {
-  await db.query('UPDATE aiappbuilder_applications SET table_name = $2 WHERE id = $1', [app.listing_id, tables.length ? app.tables[tables[0].name] : `cust_${app.slug}`]);
+  await db.query('UPDATE aiappbuilder_applications SET table_name = $2 WHERE id = $1', [app.listing_id, tables.length ? app.tables[tables[0].name] : tableName(app.db_name)]);
 }
 
-/** Creates and registers the table, unless it exists. */
-async function createTable(db, app, t) {
+/** Creates and registers the table, unless it exists. only: it is the only table of the application. */
+async function createTable(db, app, t, only = false) {
   app.tables = app.tables || {};
   if (app.tables[t.name]) {
     await db.query('UPDATE aiappbuilder_application_tables SET label = $3, date_modified = now() WHERE app_id = $1 AND logical_name = $2 AND label <> $3', [app.listing_id, t.name, t.label]);
     return;
   }
-  const name = await freeName(db, app.name, t.name);
+  const name = await freeName(db, app, only ? '' : t.name);
   const tenant = Number(app.tenant_id) || DEFAULT_TENANT;
   await db.query(`
     CREATE TABLE public."${name}" (

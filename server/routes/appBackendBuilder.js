@@ -11,6 +11,7 @@ const ExcelJS = require('exceljs');
 const XLSX = require('xlsx');
 const pool = require('../db');
 const { ADMIN_ROLES } = require('../middleware/requireAdmin');
+const { TableAccessError } = require('../security/tenantTables');
 const { readPackage, PackageError, LIMITS } = require('../services/appbackend/package');
 const { loadCode } = require('../services/appbackend/code');
 const { scanPackage } = require('../services/appbackend/scan');
@@ -28,6 +29,7 @@ const handle = (fn) => async (req, res) => {
     if (!res.headersSent) res.json(out ?? { ok: true });
   } catch (e) {
     if (e instanceof HttpError) return res.status(e.status).json({ error: e.message, ...e.extra });
+    if (e instanceof TableAccessError) return res.status(e.status).json({ error: e.message });
     if (e instanceof PackageError || e instanceof DesignError) return res.status(400).json({ error: e.message });
     console.error('[appbackendbuilder]', req.method, req.path, e);
     return res.status(500).json({ error: 'Something went wrong on the server. Please try again.' });
@@ -63,7 +65,7 @@ const details = async (actor, id) => {
   const app = await store.getApp(actor, 'id', id);
   const side = app.draft || app.live;
   return {
-    id: app.id, name: app.name, description: app.description, slug: app.slug, status: app.status,
+    id: app.id, name: app.name, description: app.description, databaseName: app.db_name, slug: app.slug, status: app.status,
     hasDraft: Boolean(app.draft), built: Boolean(app.live), report: side.report, summary: side.summary, design: side.design,
     builtTables: store.builtTables(app.live).map((t) => t.name),
     builtStorage: (app.live?.design?.storage || []).map((s) => s.key),
@@ -89,7 +91,7 @@ router.post('/apps', upload(LIMITS.upload), handle(async (req, res) => {
   const { design, summary } = analyse(pkg, code);
   const merged = mergeDesign(old?.live?.design || old?.draft?.design, design);
   const id = await store.saveUpload(req.actor, {
-    appId, name, description: String(req.body.description || '').trim().slice(0, 300), pkg, report, summary, design: cleanDesign(merged),
+    appId, name, description: String(req.body.description || '').trim().slice(0, 300), databaseName: req.body.databaseName, pkg, report, summary, design: cleanDesign(merged),
   });
   return details(req.actor, id);
 }));
@@ -129,7 +131,9 @@ router.post('/apps/:id/build', handle(async (req) => {
 router.post('/apps/:id/publish', handle(async (req) => { await store.setPublished(req.actor, req.params.id, true); return details(req.actor, req.params.id); }));
 router.post('/apps/:id/unpublish', handle(async (req) => { await store.setPublished(req.actor, req.params.id, false); return details(req.actor, req.params.id); }));
 router.post('/apps/:id/clear-data', handle(async (req) => { await store.clearData(req.actor, req.params.id); return details(req.actor, req.params.id); }));
-router.delete('/apps/:id', handle((req) => store.removeApp(req.actor, req.params.id)));
+router.post('/apps/:id/hide', handle((req) => store.setHidden(req.actor, req.params.id, true)));
+router.post('/apps/:id/show', handle((req) => store.setHidden(req.actor, req.params.id, false)));
+router.delete('/apps/:id', handle((req) => store.removeApp(req.actor, req.params.id, req.query.confirm)));
 
 // ---------- running application ----------
 const publicTable = (t) => ({ name: t.name, label: t.label, inputForm: t.inputForm, fields: t.fields, keyField: t.keyField, source: t.source });

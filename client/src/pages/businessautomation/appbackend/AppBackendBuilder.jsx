@@ -1,12 +1,14 @@
 // App Backend Builder: list of uploaded applications and the upload dialog.
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Snackbar, TextField, Typography } from "@mui/material";
 import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import api from "../../../services/api";
+import DatabaseNameField, { useDatabaseName } from "../../../components/DatabaseNameField";
 import ModuleTileGrid from "../../../components/ModuleTileGrid";
 import { SHELL_UI } from "../../../shell/ui";
+import RemoveAppDialog from "./RemoveAppDialog";
 import ScanReport from "./ScanReport";
 import { errorText } from "./TableData";
 
@@ -19,6 +21,7 @@ export const STATUS = {
 /** app: null for a new application, or { id, name } to upload a new version. */
 export function UploadDialog({ app, onClose, onDone }) {
   const [name, setName] = useState(app?.name || "");
+  const db = useDatabaseName(app ? "" : name);
   const [description, setDescription] = useState("");
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -41,6 +44,7 @@ export function UploadDialog({ app, onClose, onDone }) {
     form.append("name", name);
     form.append("description", description);
     if (app) form.append("appId", app.id);
+    else form.append("databaseName", db.name);
     form.append("file", file); // last, so that the other fields are read first
     try {
       const { data } = await api.post("/appbackendbuilder/apps", form);
@@ -70,6 +74,7 @@ export function UploadDialog({ app, onClose, onDone }) {
             </Typography>
           </Box>
           <TextField label="Application name" required fullWidth size="small" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} sx={{ mt: 2.5 }} />
+          {!app && <DatabaseNameField db={db} note=". With several lists: one table for each list, starting with this name." sx={{ mt: 2 }} />}
           {!app && <TextField label="Description" fullWidth size="small" value={description} onChange={(e) => setDescription(e.target.value)} inputProps={{ maxLength: 300 }} sx={{ mt: 2 }} />}
           <Typography sx={{ mt: 2, fontSize: 13, color: SHELL_UI.muted }}>
             The file is checked for harmful content first. {app ? "Your tables, records and settings stay. " : ""}Nothing is published until you say so.
@@ -80,7 +85,7 @@ export function UploadDialog({ app, onClose, onDone }) {
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={busy || !file || !name.trim()}>{busy ? "Checking…" : "Upload and check"}</Button>
+          <Button type="submit" variant="contained" disabled={busy || !file || !name.trim() || (!app && !db.ok)}>{busy ? "Checking…" : "Upload and check"}</Button>
         </DialogActions>
       </form>
     </Dialog>
@@ -92,18 +97,24 @@ export default function AppBackendBuilder() {
   const [apps, setApps] = useState([]);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(null);
+  const [showHidden, setShowHidden] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(() => api.get("/appbackendbuilder/apps")
     .then(({ data }) => { setApps(data); setError(""); })
     .catch((e) => setError(errorText(e, "The applications could not be loaded."))), []);
   useEffect(() => { load(); }, [load]);
 
-  const tiles = apps.map((a) => ({
+  const hiddenCount = apps.filter((a) => a.hidden).length;
+  const inHidden = showHidden && hiddenCount > 0;
+  const tiles = apps.filter((a) => a.hidden === inHidden).map((a) => ({
     id: a.id,
     label: a.name,
-    desc: [STATUS[a.status].label + (a.has_draft && a.status !== "draft" ? ", changes not built yet" : ""),
+    desc: [a.hidden ? "Hidden" : STATUS[a.status].label + (a.has_draft && a.status !== "draft" ? ", changes not built yet" : ""),
       a.tables.length ? `${a.tables.length} table${a.tables.length === 1 ? "" : "s"}: ${a.tables.slice(0, 4).join(", ")}${a.tables.length > 4 ? ", …" : ""}` : a.description].filter(Boolean).join(" · "),
-    to: `/appbackendbuilder/${a.id}`,
+    to: a.hidden ? undefined : `/appbackendbuilder/${a.id}`,
+    action: { label: a.hidden ? "Show or delete" : "Remove", onClick: () => setRemoving(a) },
     Icon: DnsOutlinedIcon,
     iconColor: "#0f766e",
   }));
@@ -117,9 +128,14 @@ export default function AppBackendBuilder() {
         tiles={tiles}
         searchPlaceholder="Search applications"
         primaryAction={error ? undefined : { label: "Upload application", onClick: () => setUploading(true) }}
+        controls={hiddenCount ? (
+          <Button onClick={() => setShowHidden(!inHidden)}>{inHidden ? "Back to all applications" : `Hidden applications (${hiddenCount})`}</Button>
+        ) : undefined}
       >
         {error && <Alert severity="info" sx={{ mb: 2 }}>{error}</Alert>}
       </ModuleTileGrid>
+      {removing && <RemoveAppDialog app={removing} onClose={() => setRemoving(null)} onDone={(text) => { setRemoving(null); setNotice(text); load(); }} />}
+      <Snackbar open={Boolean(notice)} autoHideDuration={5000} onClose={() => setNotice("")} message={notice} />
       {uploading && <UploadDialog app={null} onClose={() => setUploading(false)} onDone={(app) => navigate(`/appbackendbuilder/${app.id}`)} />}
     </>
   );

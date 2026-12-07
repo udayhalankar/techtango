@@ -26,7 +26,8 @@ export function ShellPage({ children, sx }) {
 }
 
 // Eyebrow · title · description, actions on the right (Control Center header).
-export function ShellPageHeader({ eyebrow, title, description, actions }) {
+// aside: a field on the line of the description, as wide as one card of a four-column grid.
+export function ShellPageHeader({ eyebrow, title, description, actions, aside }) {
   return (
     <Box
       className="shell-page-header"
@@ -48,6 +49,12 @@ export function ShellPageHeader({ eyebrow, title, description, actions }) {
         )}
       </Box>
       {actions && <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexShrink: 0 }}>{actions}</Box>}
+      {aside && (
+        <Box className="shell-toolbar shell-toolbar-plain"
+          sx={{ flexShrink: 0, alignSelf: { xs: "stretch", sm: "flex-end" }, width: { xs: "100%", sm: 300, xl: "calc((100% - 60px) / 4)" } }}>
+          {aside}
+        </Box>
+      )}
     </Box>
   );
 }

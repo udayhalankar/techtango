@@ -290,6 +290,10 @@ export default function CustomApps() {
           `Application ID: ${item.id}`,
           `Last Modified: ${modifiedDate}`,
         ].join(" · "),
+        databaseName:
+          item.schema_json?.databaseName ||
+          String(item.table_name || "").replace(/^cust_/, ""),
+        searchText: item.table_name,
         Icon: WebAssetOutlinedIcon,
         iconColor: "#6b46c1",
         app: item,
@@ -468,6 +472,21 @@ export default function CustomApps() {
           >
             {tile.desc}
           </Typography>
+
+          {tile.databaseName ? (
+            <Typography
+              noWrap
+              title={tile.databaseName}
+              sx={{
+                mt: 0.2,
+                fontSize: 11.5,
+                lineHeight: 1.45,
+                color: "#6b7d8f",
+              }}
+            >
+              Database: {tile.databaseName}
+            </Typography>
+          ) : null}
         </Box>
 
         <Stack
@@ -783,9 +802,10 @@ export default function CustomApps() {
       {/* ================================================================= */}
 
       <ModuleTileGrid
-        title="Enterprise Applications"
+        title="Custom Applications"
         subtitle="Access custom-built and AI-generated enterprise applications."
         searchPlaceholder="Search enterprise applications"
+        searchInHeader
         tiles={applicationTiles}
         renderTile={renderPublishedTile}
 

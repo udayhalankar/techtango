@@ -114,9 +114,14 @@ export default function ModuleTileGrid({
     plainToolbar: no panel around the toolbar, short search field on the right.
     compact: plainToolbar plus cards about 30% shorter. renderTileContent gets
     { compact } as its second argument so a page can tighten its own content.
+    searchInHeader: the search field is in the page header, on the line of the
+    subtitle and as wide as one card.
+
+    A tile can have action: { label, onClick }, a second button on the card.
   */
   plainToolbar = false,
   compact = false,
+  searchInHeader = false,
 
   children,
 }) {
@@ -129,7 +134,8 @@ export default function ModuleTileGrid({
   const location = useLocation();
   const design = isShell ? SHELL_GRID_DESIGN : MODULE_GRID_DESIGN;
   const shellCompact = isShell && compact;
-  const shellPlain = isShell && (plainToolbar || compact);
+  const headerSearch = isShell && searchInHeader && searchEnabled;
+  const shellPlain = isShell && (plainToolbar || compact || headerSearch);
   const isXl = useMediaQuery(theme.breakpoints.up("xl"));
 
   const isLg = useMediaQuery(
@@ -238,6 +244,89 @@ export default function ModuleTileGrid({
     safePageIndex,
   ]);
 
+  const searchField = (
+    <TextField
+      value={
+        searchTerm
+      }
+      onChange={(
+        event
+      ) =>
+        setSearchTerm(
+          event.target
+            .value
+        )
+      }
+      placeholder={
+        searchPlaceholder
+      }
+      size="small"
+      inputProps={{ "aria-label": searchPlaceholder }}
+      sx={{
+        width: headerSearch
+          ? "100%"
+          : isShell
+          ? {
+              xs: "100%",
+              sm: shellPlain ? 340 : primaryAction || controls ? 420 : "100%",
+            }
+          : {
+              xs: "100%",
+              sm: 290,
+            },
+
+        "& .MuiOutlinedInput-root":
+          {
+            height: shellPlain ? 38 : isShell ? 44 : 36,
+
+            borderRadius:
+              isShell ? "3px" : "18px",
+
+            bgcolor:
+              "#ffffff",
+
+            fontSize: shellPlain ? 13 : isShell ? 14 : 12,
+
+            "& fieldset":
+              {
+                borderColor:
+                  "#d6dde5",
+              },
+
+            "&:hover fieldset":
+              {
+                borderColor:
+                  "#aebcca",
+              },
+
+            "&.Mui-focused fieldset":
+              {
+                borderColor:
+                  "#728eaa",
+
+                borderWidth:
+                  "1px",
+              },
+          },
+      }}
+      InputProps={{
+        startAdornment: (
+          <InputAdornment position="start">
+            <SearchIcon
+              sx={{
+                color:
+                  "#708295",
+
+                fontSize:
+                  17,
+              }}
+            />
+          </InputAdornment>
+        ),
+      }}
+    />
+  );
+
   /* ===========================================================================
      RENDER
   =========================================================================== */
@@ -282,6 +371,7 @@ export default function ModuleTileGrid({
             eyebrow={findModule(location.pathname)?.label || "Digital workplace"}
             title={title}
             description={subtitle || null}
+            aside={headerSearch ? searchField : null}
             actions={
               titleBarTabs?.length ? (
                 <SegmentedTabs tabs={titleBarTabs} />
@@ -578,7 +668,7 @@ export default function ModuleTileGrid({
 
           {(primaryAction ||
             controls ||
-            searchEnabled ||
+            (searchEnabled && !headerSearch) ||
             rightControls) && (
             <Stack
               direction={{
@@ -688,85 +778,7 @@ export default function ModuleTileGrid({
                     : "0 0 auto",
                 }}
               >
-                {searchEnabled ? (
-                  <TextField
-                    value={
-                      searchTerm
-                    }
-                    onChange={(
-                      event
-                    ) =>
-                      setSearchTerm(
-                        event.target
-                          .value
-                      )
-                    }
-                    placeholder={
-                      searchPlaceholder
-                    }
-                    size="small"
-                    sx={{
-                      width: isShell
-                        ? {
-                            xs: "100%",
-                            sm: shellPlain ? 340 : primaryAction || controls ? 420 : "100%",
-                          }
-                        : {
-                            xs: "100%",
-                            sm: 290,
-                          },
-
-                      "& .MuiOutlinedInput-root":
-                        {
-                          height: shellPlain ? 38 : isShell ? 44 : 36,
-
-                          borderRadius:
-                            isShell ? "3px" : "18px",
-
-                          bgcolor:
-                            "#ffffff",
-
-                          fontSize: shellPlain ? 13 : isShell ? 14 : 12,
-
-                          "& fieldset":
-                            {
-                              borderColor:
-                                "#d6dde5",
-                            },
-
-                          "&:hover fieldset":
-                            {
-                              borderColor:
-                                "#aebcca",
-                            },
-
-                          "&.Mui-focused fieldset":
-                            {
-                              borderColor:
-                                "#728eaa",
-
-                              borderWidth:
-                                "1px",
-                            },
-                        },
-                    }}
-                    InputProps={{
-                      startAdornment: (
-                        <InputAdornment position="start">
-                          <SearchIcon
-                            sx={{
-                              color:
-                                "#708295",
-
-                              fontSize:
-                                17,
-                            }}
-                          />
-                        </InputAdornment>
-                      ),
-                    }}
-                  />
-                ) : null}
+                {searchEnabled && !headerSearch ? searchField : null}
 
                 {rightControls ||
                   null}
@@ -928,7 +940,7 @@ export default function ModuleTileGrid({
                       );
                     }
 
-                    return (
+                    const card = (
                       <Paper
                         key={
                           tile.id ||
@@ -1082,6 +1094,44 @@ export default function ModuleTileGrid({
                           />
                         )}
                       </Paper>
+                    );
+
+                    if (!tile.action) return card;
+
+                    // The card is one link, so its second button is beside it and drawn on top.
+                    return (
+                      <Box
+                        key={tile.id || tile.to || tile.label}
+                        sx={{ position: "relative", display: "flex", minWidth: 0 }}
+                      >
+                        {card}
+                        <Box
+                          component="button"
+                          type="button"
+                          aria-label={`${tile.action.label}: ${tile.label}`}
+                          onClick={tile.action.onClick}
+                          sx={{
+                            position: "absolute",
+                            ...(isShell
+                              ? { left: 14, bottom: shellCompact ? 7 : 14 }
+                              : { right: 30, top: 12 }),
+                            px: 1.25,
+                            py: 0.6,
+                            border: 0,
+                            borderRadius: "6px",
+                            bgcolor: "transparent",
+                            color: "#a32020",
+                            fontFamily: "inherit",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            "&:hover": { bgcolor: "#fdf0f0" },
+                            "&:focus-visible": { outline: "2px solid #0879df" },
+                          }}
+                        >
+                          {tile.action.label}
+                        </Box>
+                      </Box>
                     );
                   }
                 )}
@@ -1258,7 +1308,7 @@ function ShellCatalogTile({ tile, Icon, iconColor, tileActionable, showDefaultFo
       </Box>
       {showDefaultFooter ? (
         <Stack direction="row" alignItems="center" spacing={2}
-          sx={{ px: 3, py: compact ? 0.6 : 1.5, borderTop: `1px solid ${SHELL_UI.border}` }}>
+          sx={{ px: 3, py: compact ? 0.6 : 1.5, minHeight: tile.action ? (compact ? 40 : 54) : undefined, borderTop: `1px solid ${SHELL_UI.border}` }}>
           <Typography noWrap sx={{ flex: 1, fontSize: 12.5, color: SHELL_UI.muted }}>{note}</Typography>
           {tileActionable ? (
             <Box component="span" className="shell-open-pill" sx={{ px: 2, py: 0.6, borderRadius: "3px", bgcolor: "#0879df", color: "#ffffff",

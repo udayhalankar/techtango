@@ -6,6 +6,10 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   IconButton,
   Paper,
@@ -36,6 +40,7 @@ import StarBorderRoundedIcon from "@mui/icons-material/StarBorderRounded";
 import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import api from "../../../../services/api";
 import GeneratedAppPreview from "./GeneratedAppPreview";
+import DatabaseNameField, { useDatabaseName } from "../../../../components/DatabaseNameField";
 import ModuleTileGrid from "../../../../components/ModuleTileGrid";
 import { useLayoutMode } from "../../../../shell/layoutMode";
 import { SHELL_UI } from "../../../../shell/ui";
@@ -59,6 +64,32 @@ function formatBytes(bytes = 0) {
 function isAllowedAttachment(file) {
   const extension = String(file?.name || "").split(".").pop()?.toLowerCase();
   return ALLOWED_ATTACHMENT_EXTENSIONS.includes(extension);
+}
+
+// Asked before the table is created.
+function BuildBackendDialog({ appName, onClose, onBuild }) {
+  const db = useDatabaseName(appName);
+  const submit = (event) => {
+    event.preventDefault();
+    if (db.ok) onBuild(db.name);
+  };
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+      <form onSubmit={submit}>
+        <DialogTitle>Build the backend</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 13.5, color: "#5f6f8a", mb: 2 }}>
+            The records of this application are saved in a new table. Choose its name. It cannot be changed later.
+          </Typography>
+          <DatabaseNameField db={db} autoFocus />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="contained" disabled={!db.ok}>Build backend</Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
 }
 
 const starterMessage = {
@@ -1298,9 +1329,12 @@ const assistantText = [
     }
   };
 
-  const handleBuildBackend = async () => {
+  const [askDatabaseName, setAskDatabaseName] = useState(false);
+
+  const handleBuildBackend = async (databaseName) => {
     if (!frontendSpec || busy || backendApp) return;
 
+    setAskDatabaseName(false);
     setBusy(true);
     setPhase("backend_building");
 
@@ -1330,6 +1364,7 @@ const assistantText = [
       // Controlled existing App Builder endpoint. AI itself does not execute SQL.
       const createResponse = await api.post("/aiappbuilder", {
         appName,
+        databaseName,
         requirement: requirementText,
         schema,
       });
@@ -1811,7 +1846,7 @@ const assistantText = [
             variant="contained"
             startIcon={<BuildRoundedIcon />}
             disabled={!frontendSpec || busy || Boolean(backendApp)}
-            onClick={handleBuildBackend}
+            onClick={() => setAskDatabaseName(true)}
             sx={{ textTransform: "none", bgcolor: "#123b64", boxShadow: "none", borderRadius: 1.5, px: 2 }}
           >
             {backendApp ? "Backend Ready" : "Build Backend"}
@@ -2006,6 +2041,14 @@ const assistantText = [
           />
         </Box>
       </Box>
+
+      {askDatabaseName && (
+        <BuildBackendDialog
+          appName={frontendSpec?.appTitle || requirements?.appName || ""}
+          onClose={() => setAskDatabaseName(false)}
+          onBuild={handleBuildBackend}
+        />
+      )}
 
       <Snackbar
         open={notice.open}

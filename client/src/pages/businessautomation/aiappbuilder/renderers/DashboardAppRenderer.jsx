@@ -27,6 +27,7 @@ import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
 import api from "../../../../services/api";
+import { buildChartData, buildPieData, legendProps, pieLegendProps, valueOf, xAxisProps } from "./chartData";
 
 import {
   ResponsiveContainer,
@@ -182,42 +183,6 @@ const calculateMetric = (rows, card) => {
   return filtered.length;
 };
 
-const aggregateChartData = (rows, chart) => {
-  const xField = chart.xField;
-  const yField = chart.yField;
-  const groupBy = chart.groupBy;
-  const aggregate = String(chart.aggregate || "count").toLowerCase();
-
-  if (!xField) return [];
-
-  const map = new Map();
-
-  rows.forEach((row) => {
-    const xValue = row?.[xField];
-    if (xValue === undefined || xValue === null || xValue === "") return;
-
-    const xKey = String(xValue).slice(0, 10);
-    const groupKey = groupBy ? String(row?.[groupBy] || "Unspecified") : "Value";
-
-    if (!map.has(xKey)) map.set(xKey, {});
-    const bucket = map.get(xKey);
-
-    if (!bucket[groupKey]) bucket[groupKey] = { count: 0, sum: 0 };
-    bucket[groupKey].count += 1;
-    bucket[groupKey].sum += getNumber(row?.[yField]);
-  });
-
-  return Array.from(map.entries())
-    .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
-    .map(([name, groups]) => {
-      const item = { name };
-      Object.entries(groups).forEach(([group, stats]) => {
-        item[group] = aggregate === "sum" ? stats.sum : stats.count;
-      });
-      return item;
-    });
-};
-
 const getRowColumns = (rows = []) => {
   const firstRow = Array.isArray(rows) ? rows.find((row) => row && typeof row === "object") : null;
   if (!firstRow) return [];
@@ -292,8 +257,7 @@ const KpiCard = ({ title, value, subtitle, style, onEdit, onRemove }) => (
 );
 
 const ChartWidget = ({ chart, rows, style, onEdit, onRemove }) => {
-  const data = useMemo(() => aggregateChartData(rows, chart), [rows, chart]);
-  const keys = data.length ? Object.keys(data[0]).filter((key) => key !== "name") : [];
+  const { data, series: keys } = useMemo(() => buildChartData(rows, chart, { byDay: true }), [rows, chart]);
   const chartType = String(chart.chartType || "bar").toLowerCase();
 
   const renderChart = () => {
@@ -310,15 +274,17 @@ const ChartWidget = ({ chart, rows, style, onEdit, onRemove }) => {
         <ResponsiveContainer width="100%" height={300}>
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-            <XAxis dataKey="name" />
+            <XAxis dataKey="name" {...xAxisProps(data.length)} />
             <YAxis />
             <RechartsTooltip />
-            <Legend />
+            <Legend {...legendProps} />
             {keys.map((key, index) => (
               <Line
                 key={key}
                 type="monotone"
-                dataKey={key}
+                name={key}
+                dataKey={valueOf(key)}
+                connectNulls
                 stroke={COLORS[index % COLORS.length]}
                 strokeWidth={3}
               />
@@ -329,23 +295,21 @@ const ChartWidget = ({ chart, rows, style, onEdit, onRemove }) => {
     }
 
     if (chartType === "pie" || chartType === "donut") {
-      const pieData = data.map((row) => ({
-        name: row.name,
-        value: getNumber(row[keys[0]]),
-      }));
+      const pieData = buildPieData(rows, chart, { byDay: true });
 
       return (
         <ResponsiveContainer width="100%" height={300}>
           <PieChart>
             <RechartsTooltip />
-            <Legend />
+            <Legend {...pieLegendProps} />
             <Pie
               data={pieData}
               dataKey="value"
               nameKey="name"
-              outerRadius={105}
-              innerRadius={chartType === "donut" ? 55 : 0}
-              label
+              outerRadius="80%"
+              innerRadius={chartType === "donut" ? "42%" : 0}
+              label={pieData.length <= 8}
+              labelLine={pieData.length <= 8}
             >
               {pieData.map((entry, index) => (
                 <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />
@@ -360,14 +324,15 @@ const ChartWidget = ({ chart, rows, style, onEdit, onRemove }) => {
       <ResponsiveContainer width="100%" height={300}>
         <BarChart data={data}>
           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-          <XAxis dataKey="name" />
+          <XAxis dataKey="name" {...xAxisProps(data.length)} />
           <YAxis />
           <RechartsTooltip />
-          <Legend />
+          <Legend {...legendProps} />
           {keys.map((key, index) => (
             <Bar
               key={key}
-              dataKey={key}
+              name={key}
+              dataKey={valueOf(key)}
               fill={COLORS[index % COLORS.length]}
               radius={[6, 6, 0, 0]}
             />

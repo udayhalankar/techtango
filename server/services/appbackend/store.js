@@ -9,6 +9,7 @@ const pool = require('../../db');
 const { MIME, TEXT_TYPES, decode, extOf } = require('./package');
 const { DesignError, toValue, isPlain, sameSource } = require('./design');
 const { ensureRegistry } = require('../../security/tenantTables');
+const { chooseName, suggestName } = require('../databaseName');
 const { builtTables, tableRef, ensureListing, registerMain, createTable, dropTable, copyOldTables, dropOldTable } = require('./tables');
 
 class HttpError extends Error {
@@ -42,6 +43,8 @@ function ensureSchema() {
         updated_by INTEGER NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
+      ALTER TABLE app_backend.apps ADD COLUMN IF NOT EXISTS db_name TEXT;
+      ALTER TABLE app_backend.apps ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT false;
       CREATE INDEX IF NOT EXISTS apps_tenant_idx ON app_backend.apps (tenant_id);
       CREATE TABLE IF NOT EXISTS app_backend.files (
         app_id INTEGER NOT NULL REFERENCES app_backend.apps(id) ON DELETE CASCADE,
@@ -61,7 +64,7 @@ function ensureSchema() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (app_id, user_id, storage_key, part)
       );
-    `)).then(moveOldRecords).catch((e) => { ready = null; throw e; });
+    `)).then(nameOldApps).then(moveOldRecords).catch((e) => { ready = null; throw e; });
   }
   return ready;
 }
@@ -82,6 +85,16 @@ async function transaction(work) {
 }
 const lockApp = (db, appId) => db.query('SELECT pg_advisory_xact_lock($1, $2)', [LOCK, appId]);
 
+// Before there was a choice, the tables were named after the application.
+async function nameOldApps() {
+  const { rows } = await pool.query('SELECT id, name, listing_id FROM app_backend.apps WHERE db_name IS NULL');
+  for (const a of rows) {
+    const name = suggestName(a.name);
+    await pool.query('UPDATE app_backend.apps SET db_name = $2 WHERE id = $1', [a.id, name]);
+    if (a.listing_id) await pool.query("UPDATE aiappbuilder_applications SET schema_json = schema_json || jsonb_build_object('databaseName', $2::text) WHERE id = $1", [a.listing_id, name]);
+  }
+}
+
 // Applications of the first version: see copyOldTables().
 async function moveOldRecords() {
   const { rows } = await pool.query('SELECT id FROM app_backend.apps WHERE live IS NOT NULL ORDER BY id');
@@ -95,7 +108,7 @@ async function moveOldRecords() {
 }
 
 // ---------- applications ----------
-const APP_COLUMNS = `id, tenant_id, name, description, slug, status, listing_id, package_no, draft, live, revision, created_by, created_at, updated_at,
+const APP_COLUMNS = `id, tenant_id, name, description, db_name, slug, status, hidden, listing_id, package_no, draft, live, revision, created_by, created_at, updated_at,
   (SELECT jsonb_object_agg(t.logical_name, t.table_name) FROM aiappbuilder_application_tables t WHERE t.app_id = listing_id) AS tables`;
 
 async function getApp(actor, where, value, db = pool) {
@@ -106,23 +119,24 @@ async function getApp(actor, where, value, db = pool) {
   return rows[0];
 }
 
-/** The running application: published for all users of the tenant, "ready" for administrators only. */
+/** The running application: published for all users of the tenant, "ready" for administrators only, hidden for nobody. */
 async function getRunning(actor, slug) {
   const app = await getApp(actor, 'slug', slug);
-  if (!app.live || (app.status !== 'published' && !actor.isAdmin)) throw new HttpError(404, 'Application not found.');
+  if (!app.live || app.hidden || (app.status !== 'published' && !actor.isAdmin)) throw new HttpError(404, 'Application not found.');
   return app;
 }
 
-async function saveUpload(actor, { appId, name, description, pkg, report, summary, design }) {
+async function saveUpload(actor, { appId, name, description, databaseName, pkg, report, summary, design }) {
   return transaction(async (db) => {
     let app;
     if (appId) {
       await lockApp(db, Number(appId) || 0);
       app = await getApp(actor, 'id', appId, db);
     } else {
+      await lockApp(db, 0); // one new name at a time
       const { rows } = await db.query(
-        `INSERT INTO app_backend.apps (tenant_id, name, description, created_by, updated_by) VALUES ($1, $2, $3, $4, $4) RETURNING ${APP_COLUMNS}`,
-        [actor.tenantId, name, description, actor.userId],
+        `INSERT INTO app_backend.apps (tenant_id, name, description, created_by, updated_by, db_name) VALUES ($1, $2, $3, $4, $4, $5) RETURNING ${APP_COLUMNS}`,
+        [actor.tenantId, name, description, actor.userId, await chooseName(db, databaseName, name)],
       );
       [app] = rows;
     }
@@ -182,7 +196,7 @@ async function build(actor, appId) {
     app.slug = app.slug || `${(app.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40)) || 'app'}_u${app.id}`;
     await ensureListing(db, app, actor.userId);
     for (const t of builtTables(app.draft)) {
-      await createTable(db, app, t);
+      await createTable(db, app, t, builtTables(app.draft).length === 1);
       if (t.source.type !== 'storage' || builtTables(app.live).some((o) => o.name === t.name)) continue;
       // This list was saved as one value until now: move it into the new table.
       const part = t.source.path === null ? '' : `p:${t.source.path}`;
@@ -409,10 +423,21 @@ async function setPublished(actor, appId, on) {
     await lockApp(db, Number(appId) || 0);
     const app = await getApp(actor, 'id', appId, db);
     if (!app.live) throw new HttpError(400, 'Build the application first.');
+    if (app.hidden) throw new HttpError(409, 'This application is hidden. Show it again first.');
     // The entry under Custom Applications.
     await ensureListing(db, app, actor.userId);
     await db.query('UPDATE aiappbuilder_applications SET status = $2 WHERE id = $1', [app.listing_id, on ? 'published' : 'unpublished']);
     await db.query('UPDATE app_backend.apps SET status = $2, updated_by = $3, updated_at = now() WHERE id = $1', [app.id, on ? 'published' : 'ready', actor.userId]);
+  });
+}
+
+/** Hidden: out of the lists and closed for everybody, with all data kept. The status stays, so a published application is published again when it is shown. */
+async function setHidden(actor, appId, on) {
+  return transaction(async (db) => {
+    await lockApp(db, Number(appId) || 0);
+    const app = await getApp(actor, 'id', appId, db);
+    await db.query('UPDATE app_backend.apps SET hidden = $2, updated_by = $3, updated_at = now() WHERE id = $1', [app.id, on, actor.userId]);
+    if (app.listing_id) await db.query('UPDATE aiappbuilder_applications SET status = $2 WHERE id = $1', [app.listing_id, !on && app.status === 'published' ? 'published' : 'unpublished']);
   });
 }
 
@@ -427,11 +452,12 @@ async function clearData(actor, appId) {
   });
 }
 
-async function removeApp(actor, appId) {
+/** A published application is deleted only with its name as confirmation. */
+async function removeApp(actor, appId, confirm) {
   return transaction(async (db) => {
     await lockApp(db, Number(appId) || 0);
     const app = await getApp(actor, 'id', appId, db);
-    if (app.status === 'published') throw new HttpError(409, 'Unpublish the application before you delete it.');
+    if (app.status === 'published' && confirm !== app.name.trim()) throw new HttpError(409, 'Unpublish the application before you delete it, or confirm with its name.');
     for (const t of builtTables(app.live)) {
       await dropTable(db, app, t.name);
       await dropOldTable(db, app, t.name); // copy from the first version
@@ -446,7 +472,7 @@ async function removeApp(actor, appId) {
 
 async function listApps(actor) {
   const { rows } = await pool.query(
-    `SELECT a.id, a.name, a.description, a.slug, a.status, a.draft IS NOT NULL AS has_draft, a.updated_at, COALESCE(NULLIF(concat_ws(' ', u.firstname, u.lastname), ''), u.username) AS created_by,
+    `SELECT a.id, a.name, a.description, a.slug, a.status, a.hidden, a.db_name AS "databaseName", a.draft IS NOT NULL AS has_draft, a.updated_at, COALESCE(NULLIF(concat_ws(' ', u.firstname, u.lastname), ''), u.username) AS created_by,
             jsonb_path_query_array(COALESCE(a.draft, a.live), '$.design.tables[*] ? (@.include == true).label') AS tables
        FROM app_backend.apps a LEFT JOIN users u ON u.id = a.created_by WHERE a.tenant_id = $1 ORDER BY a.updated_at DESC`, [actor.tenantId]);
   return rows;
@@ -474,11 +500,11 @@ async function updateDraft(actor, appId, change) {
 }
 
 async function publishedApps(actor) {
-  const { rows } = await pool.query(`SELECT ${APP_COLUMNS} FROM app_backend.apps WHERE tenant_id = $1 AND live IS NOT NULL AND (status = 'published' OR $2) ORDER BY name`, [actor.tenantId, actor.isAdmin]);
+  const { rows } = await pool.query(`SELECT ${APP_COLUMNS} FROM app_backend.apps WHERE tenant_id = $1 AND live IS NOT NULL AND NOT hidden AND (status = 'published' OR $2) ORDER BY name`, [actor.tenantId, actor.isAdmin]);
   return rows;
 }
 
 module.exports = {
   HttpError, ensureSchema, getApp, getRunning, saveUpload, loadPackage, build, builtTables, runTable, readState, sync, addRecords,
-  listRecords, changeRecord, setPublished, clearData, removeApp, listApps, countRecords, updateDraft, publishedApps,
+  listRecords, changeRecord, setPublished, setHidden, clearData, removeApp, listApps, countRecords, updateDraft, publishedApps,
 };
