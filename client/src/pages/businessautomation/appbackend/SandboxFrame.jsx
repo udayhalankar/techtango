@@ -12,7 +12,7 @@ const BOOT_MARK = "<!--AUGMIS-BOOT-->";
 const json = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
 
 export function buildFrame({ app, page, hash, storage, session, forms }) {
-  const boot = { page, hash, storage, session, forms, pages: Object.keys(app.pages), assets: app.assets };
+  const boot = { page, hash, storage, session, forms, viewer: app.viewer, pages: Object.keys(app.pages), assets: app.assets };
   const inner = (app.pages[page] || "").replace(BOOT_MARK, () => `<script>window.__AUGMIS_BOOT__=${json(boot)}</script>`);
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${app.csp}">
 <style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style></head><body><script>
@@ -26,7 +26,7 @@ document.body.appendChild(f);})();
 }
 
 /**
- * app: { pages, assets, csp } from the server.
+ * app: { pages, assets, csp, viewer } from the server.
  * start: { page, hash, storage, session, forms }; give the component a new key to load again.
  * onMessage(message, reply)
  */

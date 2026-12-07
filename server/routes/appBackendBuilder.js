@@ -102,6 +102,14 @@ router.put('/apps/:id/design', handle(async (req) => {
   return details(req.actor, req.params.id);
 }));
 
+// Shown to the application as window.AUGMIS (frameRuntime.js): no email address, no token.
+async function viewer(actor) {
+  const { rows: [u] } = await pool.query(
+    `SELECT COALESCE(NULLIF(trim(concat_ws(' ', u.firstname, u.lastname)), ''), u.username, 'User') AS name, u.role, t.tenantname AS tenant
+       FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`, [actor.userId]);
+  return { name: u?.name || 'User', role: u?.role || 'user', tenant: u?.tenant || `Tenant ${actor.tenantId}` };
+}
+
 // What the application saved while the administrator tried it. Nothing is stored.
 router.post('/apps/:id/learn', handle(async (req) => {
   await store.getApp(req.actor, 'id', req.params.id);
@@ -111,7 +119,7 @@ router.post('/apps/:id/learn', handle(async (req) => {
 
 router.get('/apps/:id/preview', handle(async (req) => {
   const app = await store.getApp(req.actor, 'id', req.params.id);
-  return assemble(await store.loadPackage(app.id, app.draft || app.live));
+  return { viewer: await viewer(req.actor), ...assemble(await store.loadPackage(app.id, app.draft || app.live)) };
 }));
 
 router.post('/apps/:id/build', handle(async (req) => {
@@ -130,6 +138,7 @@ router.get('/run/:slug', handle(async (req) => {
   const app = await store.getRunning(req.actor, req.params.slug);
   return {
     app: { id: app.id, name: app.name, slug: app.slug, status: app.status, isAdmin: req.actor.isAdmin },
+    viewer: await viewer(req.actor),
     design: { storage: app.live.design.storage, tables: store.builtTables(app.live).map(publicTable) },
     ...assemble(await store.loadPackage(app.id, app.live)),
   };

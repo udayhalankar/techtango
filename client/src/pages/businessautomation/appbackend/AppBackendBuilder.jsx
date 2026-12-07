@@ -64,6 +64,10 @@ export function UploadDialog({ app, onClose, onDone }) {
             <UploadFileIcon sx={{ fontSize: 32, color: "#0879df" }} />
             <Typography sx={{ fontWeight: 600 }}>{file ? file.name : "Choose a file or drop it here"}</Typography>
             <Typography sx={{ fontSize: 13, color: SHELL_UI.muted }}>One HTML file, or a ZIP with index.html and its CSS, JavaScript, images and fonts. Up to 25 MB.</Typography>
+            <Typography sx={{ fontSize: 13, color: SHELL_UI.muted, mt: 0.5 }}>
+              To show the signed-in user and the tenant, the application can use <code>window.AUGMIS.user.name</code> and <code>window.AUGMIS.tenant.name</code>,
+              or a tag such as <code>{'<span data-augmis="user.name"></span>'}</code>.
+            </Typography>
           </Box>
           <TextField label="Application name" required fullWidth size="small" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} sx={{ mt: 2.5 }} />
           {!app && <TextField label="Description" fullWidth size="small" value={description} onChange={(e) => setDescription(e.target.value)} inputProps={{ maxLength: 300 }} sx={{ mt: 2 }} />}

@@ -60,6 +60,36 @@
     };
   });
 
+  // ---------- signed-in user and tenant ----------
+  // For the application: window.AUGMIS.user.name, .initials, .role and window.AUGMIS.tenant.name.
+  // Without code: <span data-augmis="user.name"></span> is filled in by the platform.
+  var viewer = boot.viewer || {};
+  var userName = String(viewer.name || 'User');
+  var info = Object.freeze({
+    user: Object.freeze({
+      name: userName,
+      initials: userName.split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join(''),
+      role: String(viewer.role || '')
+    }),
+    tenant: Object.freeze({ name: String(viewer.tenant || '') })
+  });
+  define(window, 'AUGMIS', { value: info, enumerable: true });
+  var labels = { 'user.name': info.user.name, 'user.initials': info.user.initials, 'user.role': info.user.role, 'tenant.name': info.tenant.name };
+  function fillLabel(el) {
+    var key = el.getAttribute('data-augmis');
+    if (Object.prototype.hasOwnProperty.call(labels, key) && el.textContent !== labels[key]) el.textContent = labels[key];
+  }
+  new MutationObserver(function (list) {
+    list.forEach(function (m) {
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType !== 1) return;
+        if (n.hasAttribute('data-augmis')) fillLabel(n);
+        n.querySelectorAll('[data-augmis]').forEach(fillLabel);
+      });
+    });
+  }).observe(document, { subtree: true, childList: true });
+  document.addEventListener('DOMContentLoaded', function () { document.querySelectorAll('[data-augmis]').forEach(fillLabel); });
+
   // ---------- files and pages of the package ----------
   function packagePath(ref) {
     var r = String(ref == null ? '' : ref).trim();
