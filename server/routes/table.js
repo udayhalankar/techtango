@@ -8,6 +8,7 @@ const { isAdminUser } = require('../middleware/requireAdmin');
 const {
   isWritableColumn, isWriteBlockedTable, isAdminReadTable, stripSecrets, stripSecretsAll, isSecretColumn,
 } = require('../security/tableGuard');
+const { openTable, visibleTables } = require('../security/tenantTables');
 
 // Admin-only log tables are not readable by regular users through these routes.
 async function canRead(req, table) {
@@ -47,7 +48,7 @@ async function listTables(req, res) {
     sql += ` ORDER BY table_name`;
 
     const result = await pool.query(sql, params);
-    res.json(result.rows.map((r) => r.table_name));
+    res.json(await visibleTables(req, result.rows.map((r) => r.table_name)));
   } catch (err) {
     console.error('List tables error:', err);
     res.status(500).json({ error: 'Failed to fetch tables' });
@@ -61,6 +62,7 @@ router.get('/list', listTables);
 router.get('/columns/:tableName', async (req, res) => {
   const { tableName } = req.params;
   if (!isIdent(tableName)) return res.status(400).json({ error: 'Invalid table name' });
+  if (!(await openTable(req, res, tableName))) return;
 
   try {
     const result = await pool.query(
@@ -86,6 +88,7 @@ router.get('/columns/:tableName', async (req, res) => {
 router.get('/schema/:table', async (req, res) => {
   const table = req.params.table;
   if (!isIdent(table)) return res.status(400).json({ message: 'Invalid table name' });
+  if (!(await openTable(req, res, table))) return;
 
   try {
     const colsQ = `
@@ -139,6 +142,8 @@ router.get('/data/:table', async (req, res) => {
 
   try {
     if (!(await canRead(req, table))) return res.status(403).json({ message: 'Administrator access required' });
+    const scope = await openTable(req, res, table);
+    if (!scope) return;
     let cols = '*';
     if (fieldList.length) {
       for (const f of fieldList) {
@@ -148,7 +153,7 @@ router.get('/data/:table', async (req, res) => {
       cols = fieldList.map((f) => `"${f}"`).join(', ');
     }
 
-    const sql = `SELECT ${cols} FROM "${table}" ORDER BY 1 ASC LIMIT 500`;
+    const sql = `SELECT ${cols} FROM ${scope.from} ORDER BY 1 ASC LIMIT 500`;
     const { rows } = await pool.query(sql);
     res.json(stripSecretsAll(rows));
   } catch (err) {
@@ -180,6 +185,9 @@ router.put('/data/:table/:id', async (req, res, next) => {
       return res.status(400).json({ message: 'No changes provided' });
     }
 
+    const scope = await openTable(req, res, table, { write: true });
+    if (!scope) return;
+
     // Get primary key column for this table
     const pkQ = `
       SELECT a.attname AS col
@@ -204,7 +212,7 @@ router.put('/data/:table/:id', async (req, res, next) => {
 
     // Filter out protected fields and invalid identifiers
     const PROTECTED = new Set([primaryKey, 'created_at', 'created_by']);
-    const entries = Object.entries(changes).filter(
+    const entries = Object.entries(scope.strip(changes)).filter(
       ([k]) => isIdent(k) && allowedCols.has(k) && !PROTECTED.has(k) && isWritableColumn(k)
     );
 
@@ -229,7 +237,7 @@ router.put('/data/:table/:id', async (req, res, next) => {
     const sql = `
       UPDATE "${table}"
       SET ${setParts.join(', ')}
-      WHERE "${primaryKey}" = $${whereParamIndex}
+      WHERE "${primaryKey}" = $${whereParamIndex}${scope.and}
       RETURNING *;
     `;
 
@@ -369,9 +377,12 @@ router.get('/dataByWorkflow/:table/:workflowId', async (req, res) => {
       return res.status(403).json({ message: 'Administrator access required' });
     }
 
+    const scope = await openTable(req, res, table);
+    if (!scope) return;
+
     const sql = `
       SELECT *
-      FROM "${table}"
+      FROM ${scope.from}
       WHERE "workflow_id" = $1
       ORDER BY 1 ASC
       LIMIT 1

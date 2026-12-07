@@ -4,6 +4,7 @@ const db = require('../db');
 const { verifyToken } = require("../middleware/authMiddleware");
 const { checkSubscription } = require("../middleware/checkSubscription");
 const { camelToSnake } = require('../utils/stringUtils');
+const { openTable, tenantOf } = require('../security/tenantTables');
 
 async function ensureTemplateColumns() {
   await db.query(`ALTER TABLE form_templates ADD COLUMN IF NOT EXISTS validations JSONB`);
@@ -375,9 +376,10 @@ router.post('/create', async (req, res) => {
               created_by,
               validations,
               access,
-              template_type
+              template_type,
+              tenant_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id
         `,
         [
@@ -387,6 +389,7 @@ router.post('/create', async (req, res) => {
           validations || {},
           access || {},
           normalizedTableType,
+          await tenantOf(req),
         ]
       );
 
@@ -528,14 +531,15 @@ router.put('/:id', async (req, res) => {
   try {
     await ensureTemplateColumns();
     const tplRes = await db.query(
-      `SELECT id, table_name FROM form_templates WHERE id = $1`,
-      [templateId]
+      `SELECT id, table_name FROM form_templates WHERE id = $1 AND COALESCE(tenant_id, 1) = $2`,
+      [templateId, await tenantOf(req)]
     );
     if (tplRes.rows.length === 0) {
       return res.status(404).json({ error: 'Template not found' });
     }
 
     const tableName = tplRes.rows[0].table_name;
+    if (!(await openTable(req, res, tableName, { write: true }))) return;
     const existingRes = await db.query(
       `SELECT id, fieldname, datatype, inputtype, options, format
        FROM form_fields
@@ -680,14 +684,15 @@ router.delete('/:id', async (req, res) => {
 
   try {
     const tplRes = await db.query(
-      `SELECT id, table_name FROM form_templates WHERE id = $1`,
-      [templateId]
+      `SELECT id, table_name FROM form_templates WHERE id = $1 AND COALESCE(tenant_id, 1) = $2`,
+      [templateId, await tenantOf(req)]
     );
     if (tplRes.rows.length === 0) {
       return res.status(404).json({ error: 'Template not found' });
     }
 
     const tableName = tplRes.rows[0].table_name;
+    if (!(await openTable(req, res, tableName, { write: true }))) return;
 
     await db.query('BEGIN');
     await db.query(`DROP TABLE IF EXISTS "${tableName}"`);

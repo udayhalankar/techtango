@@ -1,10 +1,12 @@
 const express = require('express');
 const ExcelJS = require('exceljs');
 const pool = require('../db');
+const { openTable } = require('../security/tenantTables');
 const router = express.Router();
 
 router.get('/:tableName', async (req, res) => {
   const { tableName } = req.params;
+  if (!(await openTable(req, res, tableName, { write: true }))) return;
 
   try {
     // Fetch table structure

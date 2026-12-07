@@ -1,6 +1,7 @@
 // server/routes/workflows.sequelize.js
 const express = require('express');
 const router = express.Router();
+const { stripSecretsAll } = require('../security/tableGuard');
 
 /**
  * Prefer the central bootstrap: server/sequelize.js
@@ -57,7 +58,7 @@ router.get('/seq/sample', async (req, res) => {
 
   try {
     const rows = await Model.findAll({ limit: 10, order: [['id', 'DESC']] });
-    res.json(rows);
+    res.json(stripSecretsAll(rows.map((r) => r.toJSON())));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

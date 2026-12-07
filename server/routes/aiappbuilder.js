@@ -3,6 +3,7 @@ const express = require("express");
 
 const router = express.Router();
 const pool = require("../db");
+const { ensureRegistry, isUploadedTable } = require("../security/tenantTables");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { checkSubscription } = require("../middleware/checkSubscription");
 const augmisBridge = require("../services/augmisBridge");
@@ -626,6 +627,7 @@ const buildHeuristicSchema = (appName, requirement, builderSpec = null, appType 
 };
 
 async function ensureTables() {
+  await ensureRegistry();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS aiappbuilder_applications (
       id BIGSERIAL PRIMARY KEY,
@@ -742,6 +744,8 @@ async function ensureAppTable(tableName, schema = null) {
   if (!IDENT.test(tableName)) {
     throw new Error("Invalid table name");
   }
+  // Uploaded applications create and change their own tables.
+  if (await isUploadedTable(tableName)) return;
   const relationships = collectRelationships(schema);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS "${tableName}" (
@@ -1313,7 +1317,8 @@ async function isTableAccessibleToRequest(tableName, req) {
     `
       SELECT 1
       FROM aiappbuilder_applications a
-      WHERE a.table_name = $1
+      LEFT JOIN aiappbuilder_application_tables t ON t.app_id = a.id
+      WHERE (a.table_name = $1 OR t.table_name = $1)
         AND ${scope.sql}
       LIMIT 1
     `,
@@ -2097,11 +2102,13 @@ router.get("/source-tables", async (req, res) => {
 
     const { rows } = await pool.query(
       `
-        SELECT DISTINCT a.table_name
+        SELECT DISTINCT COALESCE(t.table_name, a.table_name) AS table_name
         FROM aiappbuilder_applications a
+        LEFT JOIN aiappbuilder_application_tables t ON t.app_id = a.id
         WHERE ${scope.sql}
           AND COALESCE(a.table_name, '') <> ''
-        ORDER BY a.table_name
+          AND (t.id IS NOT NULL OR COALESCE(a.schema_json->'ui'->>'builder', '') <> 'uploaded')
+        ORDER BY 1
       `,
       scope.values
     );
@@ -2442,6 +2449,7 @@ router.post("/", async (req, res) => {
     const appSlug = slugify(req.body?.appSlug || schema.appSlug || appName);
     const tableName = `cust_${appSlug}`;
     if (!appName) return res.status(400).json({ error: "appName is required" });
+    if (await isUploadedTable(tableName)) return res.status(409).json({ error: "An application with this name already exists." });
 
     const { rows } = await pool.query(
       `INSERT INTO aiappbuilder_applications (app_name, app_slug, table_name, requirement, schema_json, created_by, tenant_id)

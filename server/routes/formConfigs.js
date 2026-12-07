@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { openTable } = require('../security/tenantTables');
 
 const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/; // guard against bad table names
 
@@ -87,10 +88,13 @@ router.get('/:id/data', async (req, res) => {
       return res.status(400).json({ message: 'Invalid table name' });
     }
 
+    const scope = await openTable(req, res, table);
+    if (!scope) return;
+
     const entryId = req.query.id ? Number(req.query.id) : null;
     const sql = entryId
-      ? `SELECT * FROM "${table}" WHERE id = $1 LIMIT 1`
-      : `SELECT * FROM "${table}" ORDER BY 1 LIMIT 1`;
+      ? `SELECT * FROM ${scope.from} WHERE id = $1 LIMIT 1`
+      : `SELECT * FROM ${scope.from} ORDER BY 1 LIMIT 1`;
 
     const { rows } = await pool.query(sql, entryId ? [entryId] : []);
     res.json({ row: rows[0] || null });

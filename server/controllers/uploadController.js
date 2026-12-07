@@ -1,6 +1,7 @@
 const { parseExcelBuffer } = require('../utils/excelParser');
 const pool = require('../db');
 const { isWriteBlockedTable, isWritableColumn } = require('../security/tableGuard');
+const { openTable } = require('../security/tenantTables');
 const fs   = require('fs');
 const path = require('path');
 const os   = require('os');
@@ -77,6 +78,8 @@ exports.handleUpload = async (req, res) => {
   if (!fileBuffer) return res.status(400).json({ error: 'No file uploaded' });
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) return res.status(400).json({ error: 'Invalid table name' });
   if (isWriteBlockedTable(table)) return res.status(403).json({ error: 'This table cannot be filled with the Bulk Uploader' });
+  const scope = await openTable(req, res, table, { write: true });
+  if (!scope) return;
 
   try {
     const { headers, rows } = await parseExcelBuffer(fileBuffer);
@@ -100,15 +103,18 @@ exports.handleUpload = async (req, res) => {
  
 
     // Prepare INSERT query
-    const placeholders = headers.map((_, i) => `$${i + 1}`).join(', ');
-    const insertQuery = `INSERT INTO "${table}" (${headers.map((h) => `"${h}"`).join(',')}) VALUES (${placeholders})`;
+    const toRow = (row) => scope.stamp(Object.fromEntries(headers.map((h, i) => [h, row[i]])));
+    const columns = Object.keys(toRow([]));
+    const placeholders = columns.map((_, i) => `$${i + 1}`).join(', ');
+    const insertQuery = `INSERT INTO "${table}" (${columns.map((h) => `"${h}"`).join(',')}) VALUES (${placeholders})`;
 
     let insertedCount = 0;
 
     for (const row of dataRows) {
       // Skip completely empty rows
       if (row.every(cell => cell === undefined || cell === null || cell === '')) continue;
-      await pool.query(insertQuery, row);
+      const values = toRow(row);
+      await pool.query(insertQuery, columns.map((c) => values[c]));
       insertedCount++;
     }
 

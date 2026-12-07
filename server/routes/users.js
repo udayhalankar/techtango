@@ -2,12 +2,14 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db');
 const { verifyToken } = require("../middleware/authMiddleware");
+const { stripSecretsAll } = require('../security/tableGuard');
+const { tenantOf } = require('../security/tenantTables');
 
-// GET all users (dev/debug only)
+// GET all users of the signed-in user's tenant, without secrets such as the password hash
 router.get('/', async (req, res) => {
   try {
-    const allUsers = await pool.query('SELECT * FROM users');
-    res.json(allUsers.rows);
+    const allUsers = await pool.query('SELECT * FROM users WHERE tenant_id = $1', [await tenantOf(req)]);
+    res.json(stripSecretsAll(allUsers.rows));
   } catch (err) {
     console.error(err.message);
     res.status(500).json({ message: 'Server error' });

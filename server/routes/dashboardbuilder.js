@@ -4,6 +4,7 @@ const router = express.Router();
 const pool = require("../db");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { checkSubscription } = require("../middleware/checkSubscription");
+const { openTable, tableScope } = require("../security/tenantTables");
 
 const IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
@@ -184,6 +185,9 @@ router.post(
           });
       }
 
+      const scope = await openTable(req, res, tableName);
+      if (!scope) return;
+
 
       if (
         !/^[a-zA-Z0-9_]+$/.test(
@@ -258,7 +262,7 @@ router.post(
           SELECT
             "${xAxis}" AS label,
             "${yAxis}" AS value
-          FROM "${tableName}"
+          FROM ${scope.from}
           WHERE "${xAxis}" IS NOT NULL
           ORDER BY "${xAxis}"
           `;
@@ -279,7 +283,7 @@ router.post(
           SELECT
             "${xAxis}" AS label,
             COUNT(*)::numeric AS value
-          FROM "${tableName}"
+          FROM ${scope.from}
           WHERE "${xAxis}" IS NOT NULL
           GROUP BY "${xAxis}"
           ORDER BY "${xAxis}"
@@ -300,7 +304,7 @@ router.post(
             ${aggregation.toUpperCase()}
             ("${yAxis}")::numeric
               AS value
-          FROM "${tableName}"
+          FROM ${scope.from}
           WHERE "${xAxis}" IS NOT NULL
           GROUP BY "${xAxis}"
           ORDER BY "${xAxis}"
@@ -453,6 +457,14 @@ router.get("/:id/chart-data", async (req, res) => {
         continue;
       }
 
+      let scope;
+      try {
+        scope = await tableScope(req, tableName);
+      } catch (e) {
+        results.push({ tableName, chartType, chartName, labels: [], values: [], error: e.status ? e.message : "Invalid table" });
+        continue;
+      }
+
       if (xAxis && !IDENT.test(xAxis)) {
         results.push({ tableName, chartType, chartName, labels: [], values: [], error: "Invalid xAxis" });
         continue;
@@ -487,7 +499,7 @@ router.get("/:id/chart-data", async (req, res) => {
           if (aggregation === "count") {
             const data = await pool.query(
               `SELECT "${xAxis}" AS x, COUNT(*)::int AS y
-               FROM "${tableName}"
+               FROM ${scope.from}
                GROUP BY x
                ORDER BY x
                LIMIT 7`
@@ -498,7 +510,7 @@ router.get("/:id/chart-data", async (req, res) => {
             const fn = aggregation === "avg" ? "AVG" : "SUM";
             const data = await pool.query(
               `SELECT "${xAxis}" AS x, ${fn}(("${yAxis}")::numeric) AS y
-               FROM "${tableName}"
+               FROM ${scope.from}
                GROUP BY x
                ORDER BY x
                LIMIT 7`
@@ -508,7 +520,7 @@ router.get("/:id/chart-data", async (req, res) => {
           } else {
             const data = await pool.query(
               `SELECT "${xAxis}" AS x, "${yAxis}" AS y
-               FROM "${tableName}"
+               FROM ${scope.from}
                ORDER BY id DESC
                LIMIT 7`
             );
@@ -546,7 +558,7 @@ router.get("/:id/chart-data", async (req, res) => {
 
         const data = await pool.query(
           `SELECT date_created::date AS day, COUNT(*)::int AS count
-           FROM "${tableName}"
+           FROM ${scope.from}
            GROUP BY day
            ORDER BY day DESC
            LIMIT 7`
@@ -615,6 +627,9 @@ router.post(
           });
       }
 
+      const scope = await openTable(req, res, tableName);
+      if (!scope) return;
+
 
       const allowedAggregations = [
         "count",
@@ -676,7 +691,7 @@ router.post(
           SELECT
             COUNT(*)::numeric
               AS value
-          FROM "${tableName}"
+          FROM ${scope.from}
         `;
       }
 
@@ -694,7 +709,7 @@ router.post(
           SELECT
             COUNT("${valueColumn}")::numeric
               AS value
-          FROM "${tableName}"
+          FROM ${scope.from}
         `;
       }
 
@@ -710,7 +725,7 @@ router.post(
             ${aggregation.toUpperCase()}
             ("${valueColumn}")::numeric
               AS value
-          FROM "${tableName}"
+          FROM ${scope.from}
         `;
       }
 
@@ -851,6 +866,9 @@ router.post(
           });
       }
 
+      const scope = await openTable(req, res, tableName);
+      if (!scope) return;
+
 
       if (
         !selectedColumns.length
@@ -980,7 +998,7 @@ router.post(
           SELECT
             COUNT(*)::int
               AS total
-          FROM "${tableName}"
+          FROM ${scope.from}
           ${whereSql}
           `,
           params
@@ -1009,7 +1027,7 @@ router.post(
         `
         SELECT
           ${columnSql}
-        FROM "${tableName}"
+        FROM ${scope.from}
         ${whereSql}
         `;
 

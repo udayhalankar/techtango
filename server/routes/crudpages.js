@@ -4,6 +4,7 @@ const router = express.Router();
 const pool = require("../db");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { checkSubscription } = require("../middleware/checkSubscription");
+const { openTable, visibleTables } = require("../security/tenantTables");
 const multer = require("multer");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -69,7 +70,7 @@ const ATTACH_PREFIX = "attachment__";
 router.use(verifyToken, checkSubscription("Business Automation"));
 
 // 1) Helper: list DB tables (schema public only)
-router.get("/db/meta/tables", async (_req, res) => {
+router.get("/db/meta/tables", async (req, res) => {
   try {
     const { rows } = await pool.query(`
       SELECT table_name
@@ -77,7 +78,7 @@ router.get("/db/meta/tables", async (_req, res) => {
       WHERE table_schema = 'public'
       ORDER BY table_name
     `);
-    res.json(rows.map(r => r.table_name));
+    res.json(await visibleTables(req, rows.map(r => r.table_name)));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -172,6 +173,7 @@ router.post("/", async (req, res) => {
   if (!IDENT.test(tableName)) {
     return res.status(400).json({ error: "Invalid table name" });
   }
+  if (!(await openTable(req, res, tableName, { write: true }))) return;
   try {
     await ensureCrudTable();
     const { rows } = await pool.query(
@@ -204,6 +206,8 @@ router.get("/:id/columns", async (req, res) => {
     if (!pg.rows.length) return res.status(404).json({ error: "Page not found" });
     const table = pg.rows[0].table_name;
     if (!IDENT.test(table)) return res.status(400).json({ error: "Invalid table" });
+    const scope = await openTable(req, res, table);
+    if (!scope) return;
 
     const cols = await pool.query(`
       SELECT column_name
@@ -231,9 +235,11 @@ router.get("/:id/records", async (req, res) => {
     if (!pg.rows.length) return res.status(404).json({ error: "Page not found" });
     const table = pg.rows[0].table_name;
     if (!IDENT.test(table)) return res.status(400).json({ error: "Invalid table" });
+    const scope = await openTable(req, res, table);
+    if (!scope) return;
 
     const { rows } = await pool.query(
-      `SELECT * FROM "${table}" WHERE crudpageid=$1 ORDER BY 1 DESC LIMIT 500`,
+      `SELECT * FROM ${scope.from} WHERE crudpageid=$1 ORDER BY 1 DESC LIMIT 500`,
       [Number(req.params.id)]
     );
     res.json(rows);
@@ -251,12 +257,14 @@ router.post("/:id/records", async (req, res) => {
     if (!pg.rows.length) return res.status(404).json({ error: "Page not found" });
     const table = pg.rows[0].table_name;
     if (!IDENT.test(table)) return res.status(400).json({ error: "Invalid table" });
+    const scope = await openTable(req, res, table, { write: true });
+    if (!scope) return;
     const crudPageId = Number(req.params.id);
     const tenantId = await getTenantId(userId);
     if (!tenantId) return res.status(400).json({ error: "Invalid tenant" });
 
     // Build insert from body keys
-    const data = { ...(req.body || {}), created_by: userId, tenant_id: tenantId };
+    const data = scope.stamp({ ...(req.body || {}), created_by: userId, tenant_id: tenantId });
     const keys = Object.keys(data || {}).filter(k => IDENT.test(k));
     if (!keys.length) return res.status(400).json({ error: "No values" });
     const cols = keys.map(k => `"${k}"`).join(",");
@@ -276,7 +284,7 @@ router.post("/:id/records", async (req, res) => {
       `SELECT * FROM "${table}" WHERE id=$1`,
       [ins.rows[0]?.id]
     );
-    res.json(updated.rows[0]);
+    res.json(scope.clean(updated.rows[0]));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -334,13 +342,18 @@ router.post("/:id/records-with-files", upload.any(), async (req, res) => {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "Invalid table" });
     }
+    const scope = await openTable(req, res, table, { write: true });
+    if (!scope) {
+      await client.query("ROLLBACK");
+      return;
+    }
     const tenantId = await getTenantId(userId, client);
     if (!tenantId) {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "Invalid tenant" });
     }
 
-    const insertData = { ...(data || {}), created_by: userId, tenant_id: tenantId };
+    const insertData = scope.stamp({ ...(data || {}), created_by: userId, tenant_id: tenantId });
     const keys = Object.keys(insertData || {}).filter((k) => IDENT.test(k));
     if (!keys.length) {
       await client.query("ROLLBACK");
@@ -420,7 +433,7 @@ router.post("/:id/records-with-files", upload.any(), async (req, res) => {
     }
 
     await client.query("COMMIT");
-    res.json(row);
+    res.json(scope.clean(row));
   } catch (e) {
     try { await client.query("ROLLBACK"); } catch (_) {}
     for (const p of createdPaths) {
@@ -439,8 +452,10 @@ router.put("/:id/records/:pk", async (req, res) => {
     if (!pg.rows.length) return res.status(404).json({ error: "Page not found" });
     const table = pg.rows[0].table_name;
     if (!IDENT.test(table)) return res.status(400).json({ error: "Invalid table" });
+    const scope = await openTable(req, res, table, { write: true });
+    if (!scope) return;
 
-    const keys = Object.keys(req.body || {}).filter(k => IDENT.test(k));
+    const keys = Object.keys(scope.strip(req.body)).filter(k => IDENT.test(k));
     if (!keys.length) return res.status(400).json({ error: "No values" });
 
     const setters = keys.map((k,i)=> `"${k}"=$${i+1}`).join(", ");
@@ -448,10 +463,11 @@ router.put("/:id/records/:pk", async (req, res) => {
     vals.push(Number(req.params.pk));
 
     const upd = await pool.query(
-      `UPDATE "${table}" SET ${setters} WHERE id=$${keys.length+1} RETURNING *`,
+      `UPDATE "${table}" SET ${setters} WHERE id=$${keys.length+1}${scope.and} RETURNING *`,
       vals
     );
-    res.json(upd.rows[0]);
+    if (!upd.rows.length && scope.custom) return res.status(404).json({ error: "Record not found" });
+    res.json(scope.clean(upd.rows[0]));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -504,9 +520,19 @@ router.put("/:id/records/:pk/with-files", upload.any(), async (req, res) => {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "Invalid table" });
     }
+    const scope = await openTable(req, res, table, { write: true });
+    if (!scope) {
+      await client.query("ROLLBACK");
+      return;
+    }
 
     const pkName = await getPkName(table, client);
-    const keys = Object.keys(data || {}).filter((k) => IDENT.test(k));
+    const own = await client.query(`SELECT 1 FROM ${scope.from} WHERE "${pkName}"=$1`, [Number(req.params.pk)]);
+    if (!own.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Record not found" });
+    }
+    const keys = Object.keys(scope.strip(data)).filter((k) => IDENT.test(k));
     if (keys.length) {
       const setters = keys.map((k, i) => `"${k}"=$${i + 1}`).join(", ");
       const vals = keys.map((k) => data[k]);
@@ -596,7 +622,7 @@ router.put("/:id/records/:pk/with-files", upload.any(), async (req, res) => {
       [recordId]
     );
     await client.query("COMMIT");
-    res.json(finalRes.rows[0]);
+    res.json(scope.clean(finalRes.rows[0]));
   } catch (e) {
     try { await client.query("ROLLBACK"); } catch (_) {}
     for (const p of createdPaths) {
@@ -615,8 +641,10 @@ router.delete("/:id/records/:pk", async (req, res) => {
     if (!pg.rows.length) return res.status(404).json({ error: "Page not found" });
     const table = pg.rows[0].table_name;
     if (!IDENT.test(table)) return res.status(400).json({ error: "Invalid table" });
+    const scope = await openTable(req, res, table, { write: true });
+    if (!scope) return;
 
-    await pool.query(`DELETE FROM "${table}" WHERE id=$1`, [Number(req.params.pk)]);
+    await pool.query(`DELETE FROM "${table}" WHERE id=$1${scope.and}`, [Number(req.params.pk)]);
     res.json({ ok:true });
   } catch (e) {
     res.status(500).json({ error: e.message });

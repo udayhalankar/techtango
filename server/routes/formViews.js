@@ -3,6 +3,9 @@ const express = require("express");
 const router = express.Router();
 const pool = require("../db");
 const { verifyToken } = require("../middleware/authMiddleware");
+const { openTable } = require("../security/tenantTables");
+
+const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 /* ──────────────────────────────────────────────────────────────
    Param guards
@@ -173,10 +176,13 @@ router.post("/formdata/update", verifyToken, async (req, res) => {
       return res.status(400).json({ error: "Only Update configs can update" });
     }
 
+    const scope = await openTable(req, res, table_name, { write: true });
+    if (!scope) return;
+
     // Filter out labels + reserved columns
     const RESERVED = new Set(["id", "created_at", "created_by", "updated_at", "updated_by"]);
-    const entries = Object.entries(formData)
-      .filter(([k]) => !k.startsWith("label_"))
+    const entries = Object.entries(scope.strip(formData))
+      .filter(([k]) => !k.startsWith("label_") && IDENT_RE.test(k))
       .filter(([k]) => !RESERVED.has(k));
 
     if (!entries.length) return res.status(400).json({ error: "No updatable fields provided" });
@@ -185,14 +191,15 @@ router.post("/formdata/update", verifyToken, async (req, res) => {
     const vals = entries.map(([, v]) => v);
 
     const q = `
-      UPDATE ${table_name}
+      UPDATE "${scope.name}"
       SET ${sets}, updated_at = NOW()
-      WHERE id = $${entries.length + 1}
+      WHERE id = $${entries.length + 1}${scope.and}
       RETURNING *
     `;
     const out = await client.query(q, [...vals, entryId]);
+    if (!out.rows.length) return res.status(404).json({ error: "Record not found" });
 
-    res.json({ success: true, data: out.rows[0] });
+    res.json({ success: true, data: scope.clean(out.rows[0]) });
   } catch (err) {
     console.error("Update Error:", err);
     res.status(500).json({ error: "Server error" });
@@ -219,21 +226,25 @@ router.post("/formdata/insert", verifyToken, async (req, res) => {
       return res.status(400).json({ error: "Only Master configs can insert" });
     }
 
-    const entries = Object.entries(formData || {}).filter(([k]) => !k.startsWith("label_"));
-    if (!entries.length) return res.status(400).json({ error: "No fields provided" });
+    const scope = await openTable(req, res, table_name, { write: true });
+    if (!scope) return;
+
+    const given = Object.entries(formData || {}).filter(([k]) => !k.startsWith("label_") && IDENT_RE.test(k));
+    if (!given.length) return res.status(400).json({ error: "No fields provided" });
+    const entries = Object.entries(scope.stamp(Object.fromEntries(given)));
 
     const cols = entries.map(([k]) => k);
     const vals = entries.map(([, v]) => v);
     const placeholders = cols.map((_, i) => `$${i + 1}`).join(",");
 
     const q = `
-      INSERT INTO ${table_name} (${cols.join(",")}, created_by, created_at)
+      INSERT INTO "${scope.name}" (${cols.join(",")}, created_by, created_at)
       VALUES (${placeholders}, $${cols.length + 1}, NOW())
       RETURNING *
     `;
     const out = await client.query(q, [...vals, req.user.id]); // using userId from verifyToken
 
-    res.json({ success: true, data: out.rows[0] });
+    res.json({ success: true, data: scope.clean(out.rows[0]) });
   } catch (err) {
     console.error("Insert Error:", err);
     res.status(500).json({ error: "Server error" });
@@ -257,7 +268,9 @@ router.get("/formdata/:configId/ids", verifyToken, async (req, res) => {
     if (!cfg.rows.length) return res.status(404).json({ error: "Config not found" });
 
     const { table_name } = cfg.rows[0];
-    const r = await client.query(`SELECT id FROM ${table_name} ORDER BY id DESC LIMIT 100`);
+    const scope = await openTable(req, res, table_name);
+    if (!scope) return;
+    const r = await client.query(`SELECT id FROM ${scope.from} ORDER BY id DESC LIMIT 100`);
     res.json(r.rows.map((x) => x.id));
   } catch (err) {
     console.error("IDs error:", err);
@@ -279,7 +292,9 @@ router.get("/formdata/:configId/:entryId", verifyToken, async (req, res) => {
     if (!cfg.rows.length) return res.status(404).json({ error: "Config not found" });
 
     const { table_name } = cfg.rows[0];
-    const row = await client.query(`SELECT * FROM ${table_name} WHERE id = $1`, [entryId]);
+    const scope = await openTable(req, res, table_name);
+    if (!scope) return;
+    const row = await client.query(`SELECT * FROM ${scope.from} WHERE id = $1`, [entryId]);
     res.json({ success: true, data: row.rows[0] || null });
   } catch (err) {
     console.error("Fetch error:", err);

@@ -2,7 +2,9 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { isSecretColumn } = require('../security/tableGuard');
 const { verifyToken } = require('../middleware/authMiddleware');
+const { openTable } = require('../security/tenantTables');
 
 const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
@@ -47,8 +49,10 @@ router.get('/:viewId/ids', async (req, res) => {
     if (!IDENT_RE.test(cfg.table_name)) {
       return res.status(400).json({ error: 'Invalid table name' });
     }
+    const scope = await openTable(req, res, cfg.table_name);
+    if (!scope) return;
     const pk = await getPk(cfg.table_name);
-    const sql = `SELECT ${qid(pk)} AS id FROM ${qid(cfg.table_name)} ORDER BY 1 DESC LIMIT 100`;
+    const sql = `SELECT ${qid(pk)} AS id FROM ${scope.from} ORDER BY 1 DESC LIMIT 100`;
     const { rows } = await pool.query(sql);
     res.json(rows.map(r => r.id));
   } catch (err) {
@@ -68,8 +72,10 @@ router.get('/:viewId/:entryId', async (req, res) => {
     if (!IDENT_RE.test(cfg.table_name)) {
       return res.status(400).json({ error: 'Invalid table name' });
     }
+    const scope = await openTable(req, res, cfg.table_name);
+    if (!scope) return;
     const pk = await getPk(cfg.table_name);
-    const sql = `SELECT * FROM ${qid(cfg.table_name)} WHERE ${qid(pk)} = $1 LIMIT 1`;
+    const sql = `SELECT * FROM ${scope.from} WHERE ${qid(pk)} = $1 LIMIT 1`;
     const { rows } = await pool.query(sql, [entryId]);
     if (!rows.length) return res.status(404).json({ error: 'Record not found' });
     res.json(rows[0]);
@@ -95,6 +101,8 @@ router.post('/insert', async (req, res) => {               // <-- fixed leading 
     if (!IDENT_RE.test(cfg.table_name)) {
       return res.status(400).json({ error: 'Invalid table name' });
     }
+    const scope = await openTable(req, res, cfg.table_name, { write: true });
+    if (!scope) return;
 
     // only fields marked dataEntry and not primary key
     const fields = (cfg.fields_json || []).filter(f => f?.dataEntry && f?.columnName);
@@ -111,14 +119,14 @@ router.post('/insert', async (req, res) => {               // <-- fixed leading 
       return res.status(400).json({ error: 'No valid data provided for insert' });
     }
 
-    const placeholders = cols.map((_, i) => `$${i + 1}`).join(',');
+    const row = scope.stamp(Object.fromEntries(cols.map((c, i) => [c, vals[i]])));
+    const rowCols = Object.keys(row);
+    const placeholders = rowCols.map((_, i) => `$${i + 1}`).join(',');
     const pk = await getPk(cfg.table_name);
-    const sql = `INSERT INTO ${qid(cfg.table_name)} (${cols.map(qid).join(',')})
+    const sql = `INSERT INTO ${qid(cfg.table_name)} (${rowCols.map(qid).join(',')})
                  VALUES (${placeholders})
                  RETURNING ${qid(pk)} AS id`;
-    console.log('INSERT:', sql, vals);
-
-    const { rows } = await pool.query(sql, vals);
+    const { rows } = await pool.query(sql, rowCols.map((c) => row[c]));
     res.json({ success: true, id: rows[0].id });
   } catch (err) {
     console.error('Insert error:', err);
@@ -139,9 +147,11 @@ router.post('/update', async (req, res) => {
     if (!IDENT_RE.test(cfg.table_name)) {
       return res.status(400).json({ error: 'Invalid table name' });
     }
+    const scope = await openTable(req, res, cfg.table_name, { write: true });
+    if (!scope) return;
 
     const fields = (cfg.fields_json || []).filter(f => f?.dataEntry && !f?.readOnly && f?.columnName);
-    const cols = fields.map(f => f.columnName);
+    const cols = fields.map(f => f.columnName).filter(c => !(scope.custom && c.toLowerCase() === 'tenant_id') && (scope.custom || !isSecretColumn(c)));
 
     for (const c of cols) if (!IDENT_RE.test(c)) {
       return res.status(400).json({ error: `Invalid column: ${c}` });
@@ -151,11 +161,11 @@ router.post('/update', async (req, res) => {
     const vals = cols.map(c => (data?.[c] ?? null));
 
     const pk = await getPk(cfg.table_name);
-    const sql = `UPDATE ${qid(cfg.table_name)} SET ${sets} WHERE ${qid(pk)} = $${cols.length + 1}`;
+    const sql = `UPDATE ${qid(cfg.table_name)} SET ${sets} WHERE ${qid(pk)} = $${cols.length + 1}${scope.and}`;
     vals.push(id);
 
-    console.log('UPDATE:', sql, vals);
-    await pool.query(sql, vals);
+    const { rowCount } = await pool.query(sql, vals);
+    if (!rowCount && scope.custom) return res.status(404).json({ error: 'Record not found' });
     res.json({ success: true });
   } catch (err) {
     console.error('Update error:', err);

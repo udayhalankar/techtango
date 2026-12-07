@@ -3,6 +3,7 @@ const express = require("express");
 const router = express.Router();
 const pool = require('../db');
 const { isWritableColumn, isWriteBlockedTable } = require('../security/tableGuard');
+const { openTable } = require('../security/tenantTables');
 
 const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 const isIdent = (x) => IDENT_RE.test(String(x || ''));
@@ -118,18 +119,24 @@ router.post("/rows/:table", async (req, res) => {
   try {
     const rawTable = req.params.table;        // e.g. "custwf_sample_workflow"
     if (rejectTable(rawTable, res)) return;
+    const scope = await openTable(req, res, rawTable, { write: true });
+    if (!scope) return;
     const table = sqlIdent(rawTable);        // quoted identifier
 
     const typeMap = await getColumnTypes(rawTable);
     const clean = filterToKnownColumns(req.body || {}, typeMap);
 
-    const cols = Object.keys(clean);
+    if (!Object.keys(clean).some((c) => c !== "tenant_id")) {
+      return res.status(400).json({ error: "no valid columns to insert" });
+    }
+    const row0 = scope.stamp(clean);
+    const cols = Object.keys(row0);
     if (!cols.length) {
       return res.status(400).json({ error: "no valid columns to insert" });
     }
 
     const placeholders = cols.map((_, i) => `$${i + 1}`);
-    const values = cols.map((c) => clean[c]);
+    const values = cols.map((c) => row0[c]);
 
     const insertSql = `
       INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(",")})
@@ -157,12 +164,14 @@ router.put("/rows/:table/:id", async (req, res) => {
   try {
     const rawTable = req.params.table;
     if (rejectTable(rawTable, res)) return;
+    const scope = await openTable(req, res, rawTable, { write: true });
+    if (!scope) return;
     const table = sqlIdent(rawTable);
     const id = req.params.id;
 
     // ✅ use the helpers
     const typeMap = await getColumnTypes(rawTable);
-    const clean = filterToKnownColumns(req.body || {}, typeMap);
+    const clean = scope.strip(filterToKnownColumns(req.body || {}, typeMap));
 
     const cols = Object.keys(clean);
     if (!cols.length) return res.json({ ok: true });
@@ -170,8 +179,9 @@ router.put("/rows/:table/:id", async (req, res) => {
     const sets = cols.map((c, i) => `"${c}" = $${i + 1}`).join(", ");
     const values = cols.map(c => clean[c]);
 
-    const text = `UPDATE "${table}" SET ${sets} WHERE id = $${cols.length + 1}`;
-    await pool.query(text, [...values, id]);
+    const text = `UPDATE "${table}" SET ${sets} WHERE id = $${cols.length + 1}${scope.and}`;
+    const { rowCount } = await pool.query(text, [...values, id]);
+    if (!rowCount && scope.custom) return res.status(404).json({ error: "Row not found" });
 
     res.json({ ok: true });
   } catch (e) {

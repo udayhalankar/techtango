@@ -1,6 +1,7 @@
 // server/routes/dbcolumns.js
 const express = require('express');
 const pool = require('../db');
+const { openTable, isCustomTable } = require('../security/tenantTables');
 
 const router = express.Router();
 
@@ -34,6 +35,7 @@ router.get('/columns', async (req, res) => {
     const schema = String(req.query.schema || 'public').trim() || 'public';
     if (!table) return res.status(400).json({ error: 'Missing ?table=' });
 
+    if (isCustomTable(table) && !(await openTable(req, res, table))) return undefined;
     const columns = await fetchColumns(schema, table);
     return res.json({ schema, table, columns });
   } catch (e) {
@@ -48,6 +50,7 @@ router.get('/columns/:table', async (req, res) => {
     const schema = String(req.query.schema || 'public').trim() || 'public';
     if (!table) return res.status(400).json({ error: 'Bad table' });
 
+    if (isCustomTable(table) && !(await openTable(req, res, table))) return undefined;
     const columns = await fetchColumns(schema, table);
     return res.json({ schema, table, columns });
   } catch (e) {

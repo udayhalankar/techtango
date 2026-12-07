@@ -20,7 +20,7 @@ const PRIVILEGED_WRITE_COLUMNS = new Set(['role', 'roles', 'is_admin', 'is_super
 const WRITE_BLOCKED_TABLES = new Set([
   'users', 'user_tenants', 'tenants', 'subtenants', 'subscriptions', 'modules',
   'auth_log', 'audit_log', 'cust_audits', 'rm_audit_log', 'workflow_audit',
-  'rm_assignment_otp_audit', 'aiappbuilder_applications',
+  'rm_assignment_otp_audit', 'aiappbuilder_applications', 'aiappbuilder_application_tables',
 ]);
 
 // Tables that only admins may read through generic routes.

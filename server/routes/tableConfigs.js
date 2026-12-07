@@ -2,6 +2,8 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { isSecretColumn } = require('../security/tableGuard');
+const { openTable } = require('../security/tenantTables');
 
 router.get('/', async (_req, res) => {
   try {
@@ -63,10 +65,14 @@ router.get('/:id/data', async (req, res) => {
     return res.status(400).json({ message: 'Bad table name' });
   }
 
+  const scope = await openTable(req, res, tableName);
+  if (!scope) return;
+
   const json = cfg.config || {};
   const colList = Object.entries(json)
     .filter(([, v]) => v && (v.show === true || v.visible === true))
-    .map(([k]) => k);
+    .map(([k]) => k)
+    .filter((k) => scope.custom || !isSecretColumn(k));
 
   const safeIdent = (s) => `"${s.replace(/"/g, '""')}"`;
   const selectCols = (colList.length ? colList : ['*']).map(c => colList.length ? safeIdent(c) : c).join(', ');
@@ -82,10 +88,10 @@ router.get('/:id/data', async (req, res) => {
 
   // 3) count + page
   const off = (page - 1) * pageSize;
-  const totalSql = `SELECT COUNT(*)::int AS cnt FROM ${safeIdent(tableName)} ${where}`;
+  const totalSql = `SELECT COUNT(*)::int AS cnt FROM ${scope.from} ${where}`;
   const dataSql  = `
     SELECT ${selectCols}
-    FROM ${safeIdent(tableName)}
+    FROM ${scope.from}
     ${where}
     ORDER BY 1
     LIMIT $${params.length + 1} OFFSET $${params.length + 2}
