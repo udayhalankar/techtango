@@ -146,6 +146,7 @@ export default function HomeShellView({
                 description={app.requirement || "Open your favorite application."}
                 note="Published application"
                 to={getPublishedApplicationUrl(app)}
+                newTab
                 topRight={
                   <Tooltip title="Remove from favorites">
                     <IconButton size="small" aria-label="Remove from favorites" onClick={() => removeFavorite(app.app_slug)}

@@ -17,6 +17,7 @@ import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import api from "../../../services/api";
 import GeneratedAppPreview from "../aiappbuilder/simple/GeneratedAppPreview";
 import UploadedAppRuntime from "../appbackend/UploadedAppRuntime";
+import { AppWindowBar } from "../../../shell/AppWindow";
 
 export default function PublishedAiApplication() {
   const { appSlug = "" } = useParams();
@@ -301,46 +302,18 @@ export default function PublishedAiApplication() {
             }
           : {
               minHeight:
-                "calc(100vh - 72px)",
+                "calc(100vh - var(--app-top-offset, 72px))",
               bgcolor: "#f5f6f7",
             }
       }
     >
-      {!applicationFullscreen ? (
-        <Box
-          sx={{
-            height: 46,
-            px: 2,
-            display: "flex",
-            alignItems: "center",
-            bgcolor: "#ffffff",
-            borderBottom:
-              "1px solid #dce5ed",
-          }}
-        >
-          <Button
-            size="small"
-            startIcon={
-              <ArrowBackRoundedIcon />
-            }
-            onClick={() =>
-              navigate("/customapps")
-            }
-            sx={{
-              textTransform: "none",
-              fontSize: 11.5,
-            }}
-          >
-            Custom Applications
-          </Button>
-        </Box>
-      ) : null}
+      <AppWindowBar title={app?.app_name} />
 
       <Box
         sx={{
           minHeight: applicationFullscreen
             ? "100vh"
-            : "calc(100vh - 118px)",
+            : "calc(100vh - var(--app-top-offset, 72px))",
         }}
       >
         <GeneratedAppPreview

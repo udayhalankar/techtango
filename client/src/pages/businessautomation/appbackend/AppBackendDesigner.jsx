@@ -251,7 +251,7 @@ export default function AppBackendDesigner() {
               </Button>
             )}
             {!toBuild && app.status === "ready" && <Button variant="contained" disabled={Boolean(busy)} onClick={() => act("publish", () => post("publish"), "Published. Your users find it under Custom Applications.")}>Publish</Button>}
-            {app.status === "published" && <Button variant={toBuild ? "outlined" : "contained"} onClick={() => navigate(`/customapps/${app.slug}`)}>Open</Button>}
+            {app.status === "published" && <Button variant={toBuild ? "outlined" : "contained"} component="a" href={`/customapps/${encodeURIComponent(app.slug)}`} target="_blank" rel="noopener noreferrer">Open</Button>}
           </Box>
         )}
       />

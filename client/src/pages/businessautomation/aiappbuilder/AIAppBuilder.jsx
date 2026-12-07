@@ -5,6 +5,7 @@ import BookingChartRenderer from "./renderers/BookingChartRenderer";
 import CalendarAppRenderer from "./renderers/CalendarAppRenderer";
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
+import { AppWindowBar } from "../../../shell/AppWindow";
 import {
   Alert,
   Box,
@@ -2609,7 +2610,17 @@ const renderSelectedApplication = () => {
 };
 
   if (isPublishedRoute) {
-    return selectedApp && schema ? renderSelectedApplication() : <Typography sx={{ p: 2 }}>Loading application...</Typography>;
+    if (selectedApp && schema) {
+      return (
+        <>
+          <AppWindowBar title={selectedApp.app_name} />
+          {renderSelectedApplication()}
+        </>
+      );
+    }
+    return notice.severity === "error" && notice.message
+      ? <Alert severity="error" sx={{ m: 3 }}>The application could not be opened. {notice.message}</Alert>
+      : <Typography sx={{ p: 2 }}>Loading application...</Typography>;
   }
 
   return (

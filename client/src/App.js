@@ -22,6 +22,7 @@ import Logout from "./pages/Logout";
 import AuthWrapper from "./AuthWrapper";
 import NotFound from "./pages/NotFound";
 import { LayoutModeProvider } from "./shell/layoutMode";
+import { isAppWindowPath } from "./shell/AppWindow";
 
 import modulesConfig from "./config/modulesConfig";
 import PrintWorkflow from "./pages/businessautomation/simple_workflowbuilder/components/PrintWorkflow";
@@ -45,7 +46,7 @@ export default function App() {
       <LayoutModeProvider>
       <SessionBoundary>
         <QueryClientProvider client={queryClient}>
-          {!isStandalonePublishedExperiencePage && (
+          {!isStandalonePublishedExperiencePage && !isAppWindowPath(location.pathname) && (
             <LanguageMenu floating />
           )}
 

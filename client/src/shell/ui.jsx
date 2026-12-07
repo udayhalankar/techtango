@@ -173,7 +173,7 @@ export function StatusChip({ label, tone = "good" }) {
 // a grid of labelled facts; a footer with a note and the main action.
 // dense: same content, about 30% less height and smaller text.
 export function AppCard({ icon, title, status, statusTone, code, description, meta = [], note, noteColor, actionLabel = "Open",
-  to, onAction, topRight, minHeight, statusInFooter = false, accentKey, dense = false }) {
+  to, onAction, topRight, minHeight, statusInFooter = false, accentKey, dense = false, newTab = false }) {
   const ActionButton = (
     <Button
       size="small"
@@ -181,6 +181,7 @@ export function AppCard({ icon, title, status, statusTone, code, description, me
       disableElevation
       component={to ? RouterLink : "button"}
       to={to}
+      {...(to && newTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
       onClick={onAction}
       sx={{ borderRadius: "3px", px: 2, fontWeight: 600, textTransform: "none", flexShrink: 0, ...(dense ? { fontSize: 12 } : {}) }}
     >

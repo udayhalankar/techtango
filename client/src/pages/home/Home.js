@@ -1264,6 +1264,8 @@ export default function Home() {
                         <CardActionArea
                           component={Link}
                           to={appUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           sx={{
                             height:
                               "100%",

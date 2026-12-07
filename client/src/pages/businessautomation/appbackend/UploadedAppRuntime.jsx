@@ -7,11 +7,13 @@ import FullscreenIcon from "@mui/icons-material/Fullscreen";
 import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
 import api from "../../../services/api";
 import { SegmentedTabs, SHELL_UI } from "../../../shell/ui";
+import { AppWindowBar, useAppWindow } from "../../../shell/AppWindow";
 import SandboxFrame from "./SandboxFrame";
 import TableData, { errorText } from "./TableData";
 import { createSync } from "./storageSync";
 
 export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom Applications" }) {
+  const inWindow = Boolean(useAppWindow()); // its own browser tab: the bar of the window holds the buttons
   const base = `/appbackendbuilder/run/${encodeURIComponent(slug)}`;
   const [app, setApp] = useState(null);
   const [error, setError] = useState("");
@@ -97,6 +99,13 @@ export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom A
     try { await refresh(app); } catch (e) { setNotice({ severity: "error", text: errorText(e) }); }
   };
 
+  // Signing out: send what is still open first.
+  const onLeave = useCallback(async () => {
+    const saved = (await sync.current?.flush()) ?? true;
+    if (!saved) setNotice({ severity: "error", text: "There are changes that could not be saved yet. Try again before you sign out." });
+    return saved;
+  }, []);
+
   const onMessage = (m, reply) => {
     switch (m.type) {
       case "set":
@@ -143,31 +152,39 @@ export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom A
   }
 
   const tables = app?.design.tables || [];
+  const controls = (
+    <>
+      {status.state === "error"
+        ? <><Typography role="alert" sx={{ fontSize: 13, color: "#a52a1f" }}>{status.message}</Typography><Button size="small" onClick={() => sync.current?.flush()}>Try again</Button></>
+        : (
+          <Typography role="status" sx={{ fontSize: 12.5, color: SHELL_UI.muted, display: "flex", alignItems: "center", gap: 0.5 }}>
+            {status.state === "saving" ? "Saving…" : <><CloudDoneOutlinedIcon sx={{ fontSize: 16 }} /> Saved</>}
+          </Typography>
+        )}
+      {tables.length > 0 && (
+        <SegmentedTabs tabs={[
+          { key: "app", label: "Application", active: view === "app", onClick: () => { setView("app"); if (view !== "app" && stale) refreshNow(); } },
+          { key: "data", label: "Data", active: view === "data", onClick: () => { sync.current?.flush(); setView("data"); } },
+        ]} />
+      )}
+    </>
+  );
+  const unpublished = app && app.app.status !== "published" && <Typography sx={{ fontSize: 12.5, color: "#8a4b00" }}>Not published: only administrators can see it</Typography>;
   return (
     <Box sx={{ display: "flex", flexDirection: "column", bgcolor: "#f5f6f7",
       ...(full ? { position: "fixed", inset: 0, zIndex: 1250 } : { height: "calc(100vh - var(--app-top-offset, 64px))", minHeight: 420 }) }}>
-      <Box className={full ? undefined : "shell-gutter"} sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 0.75, minHeight: 34, bgcolor: "#fff", borderBottom: `1px solid ${SHELL_UI.border}`, flexWrap: "wrap" }}>
-        <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={onBack} sx={{ textTransform: "none" }}>{backLabel}</Button>
-        <Typography component="h1" noWrap sx={{ fontSize: 15, fontWeight: 600, color: SHELL_UI.text }}>{app?.app.name}</Typography>
-        {app && app.app.status !== "published" && <Typography sx={{ fontSize: 12.5, color: "#8a4b00" }}>Not published: only administrators can see it</Typography>}
-        <Box sx={{ flex: 1 }} />
-        {status.state === "error"
-          ? <><Typography role="alert" sx={{ fontSize: 13, color: "#a52a1f" }}>{status.message}</Typography><Button size="small" onClick={() => sync.current?.flush()}>Try again</Button></>
-          : (
-            <Typography role="status" sx={{ fontSize: 12.5, color: SHELL_UI.muted, display: "flex", alignItems: "center", gap: 0.5 }}>
-              {status.state === "saving" ? "Saving…" : <><CloudDoneOutlinedIcon sx={{ fontSize: 16 }} /> Saved</>}
-            </Typography>
-          )}
-        {tables.length > 0 && (
-          <SegmentedTabs tabs={[
-            { key: "app", label: "Application", active: view === "app", onClick: () => { setView("app"); if (view !== "app" && stale) refreshNow(); } },
-            { key: "data", label: "Data", active: view === "data", onClick: () => { sync.current?.flush(); setView("data"); } },
-          ]} />
-        )}
-        <Tooltip title={full ? "Leave full screen" : "Full screen"}>
-          <IconButton size="small" aria-label={full ? "Leave full screen" : "Full screen"} onClick={() => setFull(!full)}>{full ? <FullscreenExitIcon /> : <FullscreenIcon />}</IconButton>
-        </Tooltip>
-      </Box>
+      {inWindow ? <AppWindowBar title={app?.app.name} onLeave={onLeave}>{unpublished}{controls}</AppWindowBar> : (
+        <Box className={full ? undefined : "shell-gutter"} sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 0.75, minHeight: 34, bgcolor: "#fff", borderBottom: `1px solid ${SHELL_UI.border}`, flexWrap: "wrap" }}>
+          <Button size="small" startIcon={<ArrowBackRoundedIcon />} onClick={onBack} sx={{ textTransform: "none" }}>{backLabel}</Button>
+          <Typography component="h1" noWrap sx={{ fontSize: 15, fontWeight: 600, color: SHELL_UI.text }}>{app?.app.name}</Typography>
+          {unpublished}
+          <Box sx={{ flex: 1 }} />
+          {controls}
+          <Tooltip title={full ? "Leave full screen" : "Full screen"}>
+            <IconButton size="small" aria-label={full ? "Leave full screen" : "Full screen"} onClick={() => setFull(!full)}>{full ? <FullscreenExitIcon /> : <FullscreenIcon />}</IconButton>
+          </Tooltip>
+        </Box>
+      )}
       {stale && view === "app" && (
         <Alert severity="info" sx={{ borderRadius: 0, py: 0 }} action={<Button size="small" onClick={refreshNow}>Refresh</Button>}>
           Other users have changed data. Finish what you are typing, then refresh.

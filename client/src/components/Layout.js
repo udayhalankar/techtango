@@ -4,6 +4,7 @@ import Navbar from "./navbar/Navbar";
 import Footer from "./footer/Footer";
 import { Outlet, useLocation } from "react-router-dom";
 import AppShell from "../shell/AppShell";
+import AppWindow, { isAppWindowPath } from "../shell/AppWindow";
 import { useLayoutMode } from "../shell/layoutMode";
 
 // Two chromes for signed-in pages. "classic" is the original Navbar + Footer,
@@ -20,6 +21,10 @@ export default function Layout() {
 
   if (embedded || preview || standalonePublishedExperiencePage) {
     return <Outlet />;
+  }
+  // Custom applications have a browser tab of their own, without the chrome.
+  if (isAppWindowPath(location.pathname)) {
+    return <AppWindow />;
   }
   if (isShell) {
     return <AppShell />;

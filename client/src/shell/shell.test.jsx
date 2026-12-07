@@ -12,8 +12,11 @@ jest.mock("./AppShell", () => {
 });
 jest.mock("../components/navbar/Navbar", () => () => <div data-testid="classic-navbar" />);
 jest.mock("../components/footer/Footer", () => () => <div data-testid="classic-footer" />);
+jest.mock("./useShellData", () => ({ useShellSession: () => ({ name: "Test User", role: "admin", tenantName: "Test Tenant" }) }));
 // eslint-disable-next-line import/first
 import Layout from "../components/Layout";
+// eslint-disable-next-line import/first
+import { isAppWindowPath } from "./AppWindow";
 
 describe("navigation", () => {
   test("prefixes match whole path segments, case-insensitively", () => {
@@ -97,6 +100,22 @@ describe("layout mode", () => {
     expect(screen.queryByTestId("appshell")).toBeNull();
     expect(screen.queryByTestId("classic-navbar")).toBeNull();
     expect(screen.getByText("page body")).toBeInTheDocument();
+  });
+
+  test("custom applications show only tenant, user and sign-out, in both layouts", () => {
+    ["shell", "classic"].forEach((mode) => {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, mode);
+      const { unmount } = renderLayout("/customapps/my_app");
+      expect(screen.queryByTestId("appshell")).toBeNull();
+      expect(screen.queryByTestId("classic-navbar")).toBeNull();
+      expect(screen.getByText("Test Tenant")).toBeInTheDocument();
+      expect(screen.getByText(/Test User/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+      expect(screen.getByText("page body")).toBeInTheDocument();
+      unmount();
+    });
+    ["/customapps", "/aiappbuilder", "/home"].forEach((p) => expect(isAppWindowPath(p)).toBe(false));
+    ["/aicrudapp/9", "/aidashboardapp/25"].forEach((p) => expect(isAppWindowPath(p)).toBe(true));
   });
 
   test("useLayoutMode works without a provider", () => {
