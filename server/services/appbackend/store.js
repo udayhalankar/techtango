@@ -64,6 +64,14 @@ function ensureSchema() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (app_id, user_id, storage_key, part)
       );
+      -- The conversation of the creator with the AI (enhanceStore.js). proposal and history hold versions like live.
+      CREATE TABLE IF NOT EXISTS app_backend.enhancements (
+        app_id INTEGER PRIMARY KEY REFERENCES app_backend.apps(id) ON DELETE CASCADE,
+        messages JSONB NOT NULL DEFAULT '[]',
+        consent JSONB NOT NULL DEFAULT '{}',
+        proposal JSONB,
+        history JSONB NOT NULL DEFAULT '[]'
+      );
     `)).then(nameOldApps).then(moveOldRecords).catch((e) => { ready = null; throw e; });
   }
   return ready;
@@ -82,6 +90,18 @@ async function transaction(work) {
   } finally {
     db.release();
   }
+}
+/** Deletes the files of versions that nobody needs any more. keep: package numbers */
+const prune = (db, appId, keep) => db.query(`DELETE FROM app_backend.files f WHERE f.app_id = $1 AND f.package_no <> ALL($2::int[]) AND NOT EXISTS (
+  SELECT 1 FROM app_backend.enhancements e, jsonb_array_elements(e.history || jsonb_build_array(e.proposal)) v
+   WHERE e.app_id = $1 AND f.package_no::text IN (v->>'package', v->>'original'))`, [appId, keep.filter(Boolean)]);
+async function savePackage(db, app, pkg) {
+  const no = app.package_no + 1;
+  for (const f of pkg.files) {
+    await db.query('INSERT INTO app_backend.files (app_id, package_no, path, content) VALUES ($1, $2, $3, $4)', [app.id, no, f.path, f.content]);
+  }
+  await db.query('UPDATE app_backend.apps SET package_no = $2 WHERE id = $1', [app.id, no]);
+  return no;
 }
 const lockApp = (db, appId) => db.query('SELECT pg_advisory_xact_lock($1, $2)', [LOCK, appId]);
 
@@ -126,7 +146,8 @@ async function getRunning(actor, slug) {
   return app;
 }
 
-async function saveUpload(actor, { appId, name, description, databaseName, pkg, report, summary, design }) {
+/** connected: { original, samples } when AI connected the screens; original is the package as it was uploaded. */
+async function saveUpload(actor, { appId, name, description, databaseName, pkg, report, summary, design, connected }) {
   return transaction(async (db) => {
     let app;
     if (appId) {
@@ -140,14 +161,10 @@ async function saveUpload(actor, { appId, name, description, databaseName, pkg, 
       );
       [app] = rows;
     }
-    const no = app.package_no + 1;
-    for (const f of pkg.files) {
-      await db.query('INSERT INTO app_backend.files (app_id, package_no, path, content) VALUES ($1, $2, $3, $4)', [app.id, no, f.path, f.content]);
-    }
-    // Keep only the package in use and the new one.
-    await db.query('DELETE FROM app_backend.files WHERE app_id = $1 AND package_no <> ALL($2::int[])', [app.id, [no, app.live?.package || 0]]);
-    const draft = { package: no, entry: pkg.entry, report, summary, design };
-    await db.query('UPDATE app_backend.apps SET package_no = $2, draft = $3, updated_by = $4, updated_at = now() WHERE id = $1', [app.id, no, toJson(draft), actor.userId]);
+    const no = await savePackage(db, app, pkg);
+    await prune(db, app.id, [no, app.live?.package, app.live?.original, connected?.original]);
+    const draft = { package: no, entry: pkg.entry, report, summary, design, ...(connected ? { connected: true, ...connected } : {}) };
+    await db.query('UPDATE app_backend.apps SET draft = $2, updated_by = $3, updated_at = now() WHERE id = $1', [app.id, toJson(draft), actor.userId]);
     return app.id;
   });
 }
@@ -167,10 +184,15 @@ async function loadPackage(appId, side) {
 
 // ---------- build ----------
 // Creates the tables of the draft and makes the draft the running version.
-async function build(actor, appId) {
+// version: async (db, app) => another version to build instead of the draft (enhanceStore.js)
+async function build(actor, appId, version) {
   return transaction(async (db) => {
     await lockApp(db, Number(appId) || 0);
     const app = await getApp(actor, 'id', appId, db);
+    if (version) app.draft = await version(db, app);
+    else { // what AI proposed for the version before does not fit any more
+      await db.query("UPDATE app_backend.enhancements SET proposal = NULL, history = CASE WHEN $2 THEN history ELSE '[]' END WHERE app_id = $1", [app.id, app.draft?.package === app.live?.package]);
+    }
     if (!app.draft) throw new HttpError(400, 'There is nothing new to build.');
     if (!app.draft.report?.passed) throw new HttpError(400, 'The security scan found problems. Upload a corrected version first.');
     const { design } = app.draft;
@@ -179,6 +201,11 @@ async function build(actor, appId) {
       const now = design.tables.find((t) => t.name === old.name && t.include);
       if (now && sameSource(now.source, old.source)) {
         now.keyField = old.keyField; // records are already stored with this identifier
+        continue;
+      }
+      if (now?.source.type === 'storage' && now.source.key === `records.${now.name}` && old.source.type !== 'storage') {
+        // Its screens are connected now: the records stay and get their identifier as a value.
+        await db.query(`UPDATE ${tableRef(app, old.name)} SET transaction_data = transaction_data || jsonb_build_object($1::text, substr(record_key, 3)) WHERE jsonb_typeof(transaction_data) = 'object' AND record_key LIKE 'k:%'`, [now.keyField]);
         continue;
       }
       const { rows } = await db.query(`SELECT count(*)::int AS n FROM ${tableRef(app, old.name)} WHERE NOT is_deleted`);
@@ -206,11 +233,18 @@ async function build(actor, appId) {
       if (!Array.isArray(list)) list = [];
       for (let i = 0; i < list.length; i += 1) await insertRecord(db, app, t, { data: list[i], position: i + 1, userId: actor.userId });
     }
+    // The sample records of the design, once, into tables that are still empty.
+    for (const t of builtTables(app.draft)) {
+      const samples = app.draft.samples?.[t.name];
+      if (!samples || t.source.type !== 'storage' || builtTables(app.live).some((o) => o.name === t.name && o.source.type === 'storage')) continue;
+      const { rows } = await db.query(`SELECT 1 FROM ${tableRef(app, t.name)} LIMIT 1`);
+      if (!rows.length) for (let i = 0; i < samples.length; i += 1) await insertRecord(db, app, t, { data: samples[i], position: i + 1, userId: actor.userId });
+    }
     await registerMain(db, app, builtTables(app.draft));
     const status = app.status === 'published' ? 'published' : 'ready';
     await db.query('UPDATE app_backend.apps SET live = $2, draft = NULL, slug = $3, status = $4, revision = revision + 1, updated_by = $5, updated_at = now() WHERE id = $1',
       [app.id, toJson(app.draft), app.slug, status, actor.userId]);
-    await db.query('DELETE FROM app_backend.files WHERE app_id = $1 AND package_no <> $2', [app.id, app.draft.package]);
+    await prune(db, app.id, [app.draft.package, app.draft.original]);
   });
 }
 
@@ -495,7 +529,7 @@ async function updateDraft(actor, appId, change) {
     const draft = app.draft || { ...app.live };
     const next = change(app, draft);
     await db.query('UPDATE app_backend.apps SET name = $2, description = $3, draft = $4, updated_by = $5, updated_at = now() WHERE id = $1',
-      [app.id, next.name ?? app.name, next.description ?? app.description, toJson({ ...draft, design: next.design }), actor.userId]);
+      [app.id, next.name ?? app.name, next.description ?? app.description, toJson({ ...draft, ...next.draft, design: next.design }), actor.userId]);
   });
 }
 
@@ -505,6 +539,6 @@ async function publishedApps(actor) {
 }
 
 module.exports = {
-  HttpError, ensureSchema, getApp, getRunning, saveUpload, loadPackage, build, builtTables, runTable, readState, sync, addRecords,
+  HttpError, transaction, lockApp, toJson, prune, savePackage, ensureSchema, getApp, getRunning, saveUpload, loadPackage, build, builtTables, runTable, readState, sync, addRecords,
   listRecords, changeRecord, setPublished, setHidden, clearData, removeApp, listApps, countRecords, updateDraft, publishedApps,
 };

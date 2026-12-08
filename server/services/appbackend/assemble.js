@@ -7,6 +7,7 @@ const { resolvePath } = require('./package');
 const { loadCode, parseScript, walk, chain, attrs, textOf, JS_TYPES } = require('./code');
 
 const FRAME_RUNTIME = fs.readFileSync(path.join(__dirname, 'frameRuntime.js'), 'utf8');
+const RECORDS_RUNTIME = fs.readFileSync(path.join(__dirname, 'recordsRuntime.js'), 'utf8');
 const BOOT_MARK = '<!--AUGMIS-BOOT-->';
 const MODULE = 'augmis-app/';
 
@@ -19,7 +20,11 @@ const dataUrl = (mime, buf) => `data:${mime};base64,${Buffer.from(buf).toString(
 const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 
-function assemble(pkg) {
+/**
+ * records: for a design with connected screens, the tables and, only to try it, their sample records
+ * (see recordsRuntime.js and recordsOf)
+ */
+function assemble(pkg, records = null) {
   const code = loadCode(pkg);
   const files = new Map(pkg.files.map((f) => [f.path, f]));
   const lower = new Map(pkg.files.map((f) => [f.path.toLowerCase(), f]));
@@ -138,6 +143,7 @@ function assemble(pkg) {
     }
     // Our part comes first in the page, before any code of the application.
     const head = `<meta http-equiv="Content-Security-Policy" content="${CSP}">${BOOT_MARK}<script>${FRAME_RUNTIME}</script>`
+      + (records ? `<script>window.__AUGMIS_TABLES__=${json(records)}</script><script>${RECORDS_RUNTIME}</script>` : '')
       + (Object.keys(imports).length ? `<script type="importmap">${json({ imports })}</script>` : '');
     const doctype = /^\s*(<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(page.text);
     const at = headAt ?? (doctype ? doctype[0].length : 0);
@@ -147,4 +153,9 @@ function assemble(pkg) {
   return { entry: pkg.entry, pages, assets, csp: CSP };
 }
 
-module.exports = { assemble, BOOT_MARK, CSP };
+/** side: the draft or the running version of an application */
+const recordsOf = (side, withSamples) => (side.connected ? side.design.tables
+  .filter((t) => t.include && t.source.type === 'storage' && t.source.key === `records.${t.name}`)
+  .map((t) => ({ name: t.name, label: t.label, key: t.source.key, fields: t.fields, samples: withSamples ? side.samples?.[t.name] || [] : [] })) : null);
+
+module.exports = { assemble, recordsOf, BOOT_MARK, CSP };

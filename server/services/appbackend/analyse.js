@@ -444,9 +444,26 @@ function analyse(pkg, code) {
     fileInputs += els.filter((e) => e.tagName === 'input' && /^file$/i.test(attrs(e).type || '')).length;
   }));
 
+  // Data that comes from a server of its own: fetch('/api/rooms')
+  const serverPaths = new Set();
+  code.scripts.forEach((s) => walk(s.ast, (n) => {
+    if (n.type !== 'CallExpression') return;
+    const name = chain(n.callee).replace(/^(window|self|globalThis)\./, '');
+    if (!/^(fetch|axios(\.\w+)?|\$\.(ajax|get|post|getJSON))$/.test(name) && !/\.open$/.test(name)) return;
+    let u = n.arguments[/\.open$/.test(name) ? 1 : 0];
+    while (u?.type === 'BinaryExpression') u = u.left;
+    const v = u?.type === 'Literal' ? u.value : u?.type === 'TemplateLiteral' ? u.quasis[0].value.cooked : null;
+    if (typeof v === 'string' && /^\.{0,2}\/(?!\/)/.test(v) && !/\.(json|csv|txt|html?|svg)$/i.test(v)) serverPaths.add(v);
+  }));
+  let kind = saves ? 'browser' : 'design';
+  if (pkg.sourceOnly) kind = 'source';
+  else if (serverPaths.size) kind = 'server';
+  if (kind === 'source') notes.push('This is the source code of a project, and a browser cannot run it. Build the project first (usually "npm run build") and upload a ZIP of the folder dist or build.');
+  if (kind === 'server') notes.push(`The application gets data from a server of its own (${[...serverPaths].slice(0, 4).join(', ')}). That server does not run here, so these parts do not work, and neither does a sign-in that depends on it.`);
+  if (kind === 'design') notes.push('This is a design: its own screens save nothing. Records of its tables are entered under Data, in an input form that we create.');
+
   if (fileInputs) notes.push(`The application has ${fileInputs} file input(s). Attachments are kept only when the application saves them inside its records. Separate file storage comes in a later version.`);
   if (unknownKeys) notes.push('Some storage names are only known while the application runs. Use "Try the application" to find them. Anything not listed is kept for each user separately.');
-  if (!tables.length && !storage.length) notes.push('The application saves nothing yet. Add a table, and an input form is created for it.');
 
   return {
     design: { storage: storage.slice(0, 60), tables: tables.slice(0, 60) },
@@ -455,6 +472,8 @@ function analyse(pkg, code) {
       files: pkg.files.length,
       bytes: pkg.files.reduce((n, f) => n + f.content.length, 0),
       savesInBrowser: saves,
+      kind,
+      dbSchema: pkg.dbSchema || '',
       forms,
       codeForms,
       fileInputs,

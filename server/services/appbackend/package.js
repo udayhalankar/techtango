@@ -42,6 +42,20 @@ const SIGNATURES = {
 
 class PackageError extends Error {}
 
+// A project folder: index.html loads source files that a browser cannot run.
+const SOURCE_SCRIPT = /<script\b[^>]*\bsrc\s*=\s*["']?[^"'>\s]+\.(jsx|tsx|ts|vue|svelte)\b/i;
+
+// The table definitions in database scripts and server code of a project. Only these statements are kept.
+function findDbSchema(files) {
+  const found = new Set();
+  files.forEach((f) => {
+    const ext = extOf(f.path);
+    if (!/^(sql|js|mjs|txt)$/.test(ext) || f.content.length > 2 * MB) return;
+    (decode(f.content).match(/CREATE\s+TABLE\s[^;]{5,8000}/gi) || []).forEach((m) => { if (m.includes('(')) found.add(m.replace(/\s+/g, ' ').trim()); });
+  });
+  return [...found].join(';\n').slice(0, 40000);
+}
+
 const extOf = (p) => (/\.([a-z0-9]+)$/i.exec(p) || [, ''])[1].toLowerCase();
 
 function isProgram(buf) {
@@ -94,7 +108,7 @@ function unzip(buffer) {
           const ext = extOf(path);
           // Files that are not part of a web application are not unpacked,
           // except for the first bytes needed to recognise a hidden program.
-          const keep = Boolean(MIME[ext]);
+          const keep = Boolean(MIME[ext]) || (ext === 'sql' && entry.uncompressedSize < 2 * MB); // sql: see findDbSchema()
           if (!keep && !DANGEROUS.has(ext)) skipped.push({ path, size: entry.uncompressedSize });
           if (keep) {
             if (entry.uncompressedSize > LIMITS.file) throw new PackageError(`${path} is larger than ${LIMITS.file / MB} MB.`);
@@ -136,7 +150,7 @@ function unzip(buffer) {
 
 /**
  * @returns {{ entry: string, files: {path, ext, mime, content: Buffer, text?: string}[],
- *             skipped: {path, size}[], findings: object[] }}
+ *             skipped: {path, size}[], findings: object[], dbSchema: string, sourceOnly: boolean }}
  */
 async function readPackage(buffer, originalName = '') {
   if (!buffer || !buffer.length) throw new PackageError('The file is empty.');
@@ -168,6 +182,8 @@ async function readPackage(buffer, originalName = '') {
     }
   }
 
+  const dbSchema = findDbSchema(raw.filter((f) => f.kept));
+  raw.filter((f) => f.kept && extOf(f.path) === 'sql').forEach((f) => { f.kept = false; skipped.push({ path: f.path, size: f.content.length }); });
   let files = raw.filter((f) => f.kept);
   const pages = files.filter((f) => /\.html?$/i.test(f.path)).map((f) => f.path);
   if (!pages.length && !findings.length) throw new PackageError('No HTML page was found. The package needs an index.html file.');
@@ -178,6 +194,15 @@ async function readPackage(buffer, originalName = '') {
     const top = [...pages].sort(byDepth).filter((p, _i, all) => depth(p) === depth(all[0]));
     if (top.length > 1) throw new PackageError('The package has several pages and no index.html. Name the first page index.html.');
     [entry] = top;
+  }
+  // The finished version of a project is in its folder dist or build.
+  const isSource = (p) => SOURCE_SCRIPT.test(decode(files.find((f) => f.path === p).content));
+  let sourceOnly = false;
+  if (entry && isSource(entry)) {
+    const at = entry.slice(0, entry.lastIndexOf('/') + 1);
+    const done = ['dist', 'build', 'out'].map((d) => `${at}${d}/index.html`).find((p) => pages.includes(p) && !isSource(p));
+    if (done) entry = done;
+    else sourceOnly = true;
   }
   const root = entry && entry.includes('/') ? entry.slice(0, entry.lastIndexOf('/') + 1) : '';
   files = files.filter((f) => {
@@ -196,7 +221,7 @@ async function readPackage(buffer, originalName = '') {
     if (TEXT_TYPES.has(ext)) file.text = decode(f.content);
     return file;
   });
-  return { entry: entry ? entry.slice(root.length) : '', files, skipped, findings };
+  return { entry: entry ? entry.slice(root.length) : '', files, skipped, findings, dbSchema, sourceOnly };
 }
 
 function decode(buf) {

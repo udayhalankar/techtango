@@ -2941,13 +2941,14 @@ router.use(verifyToken, checkSubscription("Business Automation"));
 // Only applications created by the Simple Builder are returned.
 // -----------------------------------------------------------------------------
 
+// Only the creator of an application opens it here, because the conversation changes it.
 const getSimpleAppTenantScope = (req) => {
   const tenantId = req.user?.tenant_id;
 
   if (tenantId !== undefined && tenantId !== null) {
     return {
-      clause: "tenant_id = $1",
-      values: [tenantId],
+      clause: "tenant_id = $1 AND created_by = $2",
+      values: [tenantId, req.user?.id ?? -1],
     };
   }
 

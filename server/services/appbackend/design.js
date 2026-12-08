@@ -4,7 +4,7 @@
 // storage: one entry per localStorage key
 //   { key, prefix, shape: object|array|value, scope: shared|personal, personalParts: [], parts: [], defaults: {} }
 // tables: one entry per list of records
-//   { name, label, include, inputForm, keyField, fields: [...],
+//   { name, label, about?, include, inputForm, keyField, fields: [...],
 //     source: { type: 'storage', key, path } | { type: 'form', page, index } | { type: 'manual' } }
 const FIELD_TYPES = ['text', 'longtext', 'number', 'date', 'datetime', 'boolean', 'choice', 'json'];
 const LIMITS = { tables: 60, fields: 150, storage: 60, options: 200 };
@@ -98,6 +98,7 @@ function cleanDesign(input) {
     return {
       name,
       label,
+      ...(t.about ? { about: str(t.about, 200) } : {}),
       include,
       inputForm: source.type === 'manual' ? true : Boolean(t.inputForm),
       keyField: source.type === 'storage' ? str(t.keyField, 100) || 'id' : null,

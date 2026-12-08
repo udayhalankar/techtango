@@ -4,6 +4,7 @@
 //
 //   /apps/...   administrators: upload, review, build, publish
 //   /run/...    users of the same tenant: the running application and its data
+//   /enhance/... the creator of an application: conversation with AI to improve it
 //   /bulk/...   Bulk Uploader: Excel import into the tables of an application
 const express = require('express');
 const multer = require('multer');
@@ -17,8 +18,12 @@ const { loadCode } = require('../services/appbackend/code');
 const { scanPackage } = require('../services/appbackend/scan');
 const { analyse, learn } = require('../services/appbackend/analyse');
 const { cleanDesign, mergeDesign, DesignError } = require('../services/appbackend/design');
-const { assemble } = require('../services/appbackend/assemble');
+const { assemble, recordsOf } = require('../services/appbackend/assemble');
 const store = require('../services/appbackend/store');
+const ai = require('../services/appbackend/aiTables');
+const screens = require('../services/appbackend/aiConnect');
+const { enhance, obstacle, addFound } = require('../services/appbackend/aiEnhance');
+const talk = require('../services/appbackend/enhanceStore');
 
 const { HttpError } = store;
 const router = express.Router();
@@ -30,6 +35,7 @@ const handle = (fn) => async (req, res) => {
   } catch (e) {
     if (e instanceof HttpError) return res.status(e.status).json({ error: e.message, ...e.extra });
     if (e instanceof TableAccessError) return res.status(e.status).json({ error: e.message });
+    if (e instanceof ai.AiError) return res.status(502).json({ error: e.message });
     if (e instanceof PackageError || e instanceof DesignError) return res.status(400).json({ error: e.message });
     console.error('[appbackendbuilder]', req.method, req.path, e);
     return res.status(500).json({ error: 'Something went wrong on the server. Please try again.' });
@@ -61,6 +67,8 @@ router.use(async (req, res, next) => {
 // ---------- administrators ----------
 router.use('/apps', (req, res, next) => (req.actor.isAdmin ? next() : res.status(403).json({ error: 'Only administrators can use the App Backend Builder.' })));
 
+const working = new Map(); // AI connecting the screens: application -> { state: running | done | failed, text }
+
 const details = async (actor, id) => {
   const app = await store.getApp(actor, 'id', id);
   const side = app.draft || app.live;
@@ -70,6 +78,9 @@ const details = async (actor, id) => {
     builtTables: store.builtTables(app.live).map((t) => t.name),
     builtStorage: (app.live?.design?.storage || []).map((s) => s.key),
     records: await store.countRecords(app),
+    aiServices: ai.services().map(({ provider, name }) => ({ provider, name })),
+    connected: Boolean(side.connected),
+    work: working.get(app.id) || null,
   };
 };
 
@@ -119,9 +130,76 @@ router.post('/apps/:id/learn', handle(async (req) => {
   return { design: cleanDesign(learn(cleanDesign(req.body.design), samples)) };
 }));
 
+// Tables proposed by AI. The administrator has confirmed that the text of this application is sent
+// to the AI service. Nothing is stored here: the answer goes into the review.
+const asking = new Set();
+const description = (req) => String(req.body.description || '').trim().slice(0, 3000);
+router.post('/apps/:id/propose', handle(async (req) => {
+  if (req.body.confirmed !== true) throw new HttpError(400, 'Confirm that the application is sent to the AI service.');
+  const app = await store.getApp(req.actor, 'id', req.params.id);
+  if (asking.has(app.id)) throw new HttpError(409, 'The AI is already working on this application.');
+  asking.add(app.id);
+  try {
+    const side = app.draft || app.live;
+    const pkg = await store.loadPackage(app.id, side);
+    const result = await ai.propose({
+      pkg, code: loadCode(pkg), design: cleanDesign(req.body.design), name: app.name,
+      description: description(req), provider: req.body.provider, dbSchema: side.summary?.dbSchema || '',
+    });
+    console.log(`[appbackend] AI proposal for application ${app.id} by user ${req.actor.userId}: ${result.added.length} table(s)`);
+    return { ...result, design: cleanDesign(result.design) };
+  } finally { asking.delete(app.id); }
+}));
+
+// AI connects the screens of a design to its tables. It takes minutes, so it goes on after the answer;
+// the browser asks for the result with GET /apps/:id. The result is a draft to try and build.
+router.post('/apps/:id/connect', handle(async (req) => {
+  if (req.body.confirmed !== true) throw new HttpError(400, 'Confirm that the application is sent to the AI service.');
+  const app = await store.getApp(req.actor, 'id', req.params.id);
+  if (working.get(app.id)?.state === 'running') throw new HttpError(409, 'The AI is already working on this application.');
+  const side = app.draft || app.live;
+  const original = side.connected ? side.original : side.package; // always from the design as it was uploaded
+  const pkg = await store.loadPackage(app.id, { ...side, package: original });
+  const design = cleanDesign(req.body.design);
+  const why = screens.obstacle(pkg, design);
+  if (why) throw new HttpError(400, why);
+  const { actor } = req;
+  const withSamples = req.body.samples === true;
+  working.set(app.id, { state: 'running' });
+  (async () => {
+    const result = await screens.connect({ pkg, design, provider: req.body.provider, description: description(req) });
+    const now = await store.getApp(actor, 'id', app.id);
+    if ((now.draft || now.live).package !== side.package) throw new HttpError(409, 'A new version was uploaded in the meantime. Please start again.');
+    const code = loadCode(result.pkg);
+    const report = scanPackage(result.pkg, code);
+    if (!report.passed) throw new HttpError(422, 'The security scan stopped the result. Nothing was changed.');
+    const notes = (side.summary.notes || []).filter((n) => !n.startsWith('This is a design'));
+    await store.saveUpload(actor, {
+      appId: app.id, pkg: result.pkg, report, summary: { ...side.summary, notes }, design: cleanDesign(result.design), connected: { original, samples: withSamples ? result.samples : {} },
+    });
+    const count = Object.values(result.samples).reduce((n, l) => n + l.length, 0);
+    console.log(`[appbackend] AI connected the screens of application ${app.id} for user ${actor.userId}`);
+    working.set(app.id, { state: 'done', text: `The screens are connected. ${withSamples ? `${count} examples of the design become the first records.` : 'They show only records that are entered.'}${result.left ? ` Please check: up to ${result.left} examples may still be written in the screens.` : ''} Try the application, then build.${result.remarks ? ` Note of the AI: ${result.remarks}` : ''}` });
+  })().catch((e) => {
+    const known = e instanceof ai.AiError || e instanceof HttpError || e instanceof DesignError;
+    if (!known) console.error('[appbackend] connect', e);
+    working.set(app.id, { state: 'failed', text: known ? e.message : 'The screens could not be connected. Nothing was changed.' });
+  });
+  return details(req.actor, app.id);
+}));
+// Back to the screens as they were uploaded. Tables and records stay.
+router.post('/apps/:id/disconnect', handle(async (req) => {
+  await store.updateDraft(req.actor, req.params.id, (_app, draft) => {
+    if (!draft.connected) throw new HttpError(400, 'The screens are not connected.');
+    return { design: draft.design, draft: { connected: false, package: draft.original } };
+  });
+  working.delete(Number(req.params.id));
+  return details(req.actor, req.params.id);
+}));
+
 router.get('/apps/:id/preview', handle(async (req) => {
   const app = await store.getApp(req.actor, 'id', req.params.id);
-  return { viewer: await viewer(req.actor), ...assemble(await store.loadPackage(app.id, app.draft || app.live)) };
+  return { viewer: await viewer(req.actor), ...assemble(await store.loadPackage(app.id, app.draft || app.live), recordsOf(app.draft || app.live, true)) };
 }));
 
 router.post('/apps/:id/build', handle(async (req) => {
@@ -141,10 +219,10 @@ const publicTable = (t) => ({ name: t.name, label: t.label, inputForm: t.inputFo
 router.get('/run/:slug', handle(async (req) => {
   const app = await store.getRunning(req.actor, req.params.slug);
   return {
-    app: { id: app.id, name: app.name, slug: app.slug, status: app.status, isAdmin: req.actor.isAdmin },
+    app: { id: app.id, name: app.name, slug: app.slug, status: app.status, isAdmin: req.actor.isAdmin, canEnhance: talk.isCreator(req.actor, app) && ai.services().length > 0 },
     viewer: await viewer(req.actor),
     design: { storage: app.live.design.storage, tables: store.builtTables(app.live).map(publicTable) },
-    ...assemble(await store.loadPackage(app.id, app.live)),
+    ...assemble(await store.loadPackage(app.id, app.live), recordsOf({ ...app.live, design: { tables: store.builtTables(app.live) } }, false)),
   };
 }));
 router.get('/run/:slug/state', handle(async (req) => store.readState(req.actor, await store.getRunning(req.actor, req.params.slug))));
@@ -170,6 +248,71 @@ router.get(RECORDS, withTable((req, app, t) => store.listRecords(req.actor, app,
 router.post(RECORDS, withTable(async (req, app, t) => { await store.addRecords(req.actor, app, t, [{ row: 1, values: req.body.values }]); }, { write: true }));
 router.put(`${RECORDS}/:id`, withTable((req, app, t) => store.changeRecord(req.actor, app, t, req.params.id, { values: req.body.values, version: req.body.version }), { write: true }));
 router.delete(`${RECORDS}/:id`, withTable((req, app, t) => store.changeRecord(req.actor, app, t, req.params.id, { version: req.query.version, remove: true }), { write: true }));
+
+// ---------- enhancements by the creator ----------
+const improving = new Set(); // applications that the AI is working on
+const mine = (fn) => handle(async (req) => {
+  const app = await store.getRunning(req.actor, req.params.slug);
+  if (!talk.isCreator(req.actor, app)) throw new HttpError(403, 'Only the creator of this application can change it.');
+  const out = await fn(req, app);
+  return out || conversation(await store.getApp(req.actor, 'id', app.id));
+});
+async function conversation(app) {
+  const e = await talk.read(app);
+  return {
+    working: improving.has(app.id),
+    messages: e.messages,
+    services: ai.services().map(({ provider, name }) => ({ provider, name, allowed: Boolean(e.consent[provider]) })),
+    obstacle: obstacle(await store.loadPackage(app.id, talk.current(app, e))),
+    proposal: e.proposal ? { version: e.proposal.package, titles: e.proposal.titles } : null,
+    undo: e.history.length ? e.history[e.history.length - 1].undoes : null,
+  };
+}
+
+router.get('/enhance/:slug', mine(() => null));
+
+// The answer takes up to some minutes, so it is written into the conversation when it is there.
+router.post('/enhance/:slug/messages', mine(async (req, app) => {
+  const text = String(req.body.text || '').trim().slice(0, 4000);
+  if (!text) throw new HttpError(400, 'Write what you want to change.');
+  const service = ai.services().find((s) => s.provider === req.body.provider);
+  if (!service) throw new HttpError(400, 'Choose an AI service.');
+  const e = await talk.read(app);
+  if (!e.consent[service.provider] && req.body.confirmed !== true) throw new HttpError(400, `Confirm that the application is sent to ${service.name}.`);
+  if (improving.has(app.id)) throw new HttpError(409, 'The AI is still working on your last message.');
+  improving.add(app.id);
+  const { actor } = req;
+  try { await talk.say(actor, app.id, 'user', text, service.provider); } catch (err) { improving.delete(app.id); throw err; }
+  (async () => {
+    const side = talk.current(app, e);
+    const { messages } = await talk.read(app);
+    const result = await enhance({ pkg: await store.loadPackage(app.id, side), design: side.design, name: app.name, messages, provider: service.provider });
+    if (!result.changed) { await talk.say(actor, app.id, 'assistant', result.reply); return; }
+    const code = loadCode(result.pkg);
+    const report = scanPackage(result.pkg, code);
+    if (!report.passed) throw new HttpError(422, 'The security scan does not allow this change. Nothing was changed.');
+    const next = cleanDesign(addFound(result.design, analyse(result.pkg, code).design, side.design));
+    await talk.saveProposal(actor, app.id, { from: side.package, live: app.live, pkg: result.pkg, report, design: next, reply: result.reply, title: result.title });
+    console.log(`[appbackend] AI changed application ${app.id} for its creator ${actor.userId}: proposal`);
+  })().catch(async (err) => {
+    const known = err instanceof ai.AiError || err instanceof HttpError || err instanceof DesignError;
+    if (!known) console.error('[appbackend] enhance', err);
+    await talk.say(actor, app.id, 'error', known ? err.message : 'Something went wrong. Nothing was changed. Please try again.').catch(() => {});
+  }).finally(() => improving.delete(app.id));
+}));
+
+router.get('/enhance/:slug/preview', mine(async (req, app) => {
+  const { proposal } = await talk.read(app);
+  if (!proposal) throw new HttpError(404, 'There is no change to look at.');
+  return { viewer: await viewer(req.actor), ...assemble(await store.loadPackage(app.id, proposal), recordsOf(proposal, false)) };
+}));
+const decide = (what) => mine(async (req, app) => {
+  if (improving.has(app.id)) throw new HttpError(409, 'The AI is still working on your last message.');
+  await what(req.actor, app.id);
+});
+router.post('/enhance/:slug/apply', decide(talk.apply));
+router.post('/enhance/:slug/discard', decide(talk.discard));
+router.post('/enhance/:slug/undo', decide(talk.undo));
 
 // ---------- Bulk Uploader ----------
 // Same Excel layout as the other tables: row 1 names, row 2 types, data from row 3.

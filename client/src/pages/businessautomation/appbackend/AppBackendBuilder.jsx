@@ -8,6 +8,7 @@ import api from "../../../services/api";
 import DatabaseNameField, { useDatabaseName } from "../../../components/DatabaseNameField";
 import ModuleTileGrid from "../../../components/ModuleTileGrid";
 import { SHELL_UI } from "../../../shell/ui";
+import PrepareDialog from "./PrepareDialog";
 import RemoveAppDialog from "./RemoveAppDialog";
 import ScanReport from "./ScanReport";
 import { errorText } from "./TableData";
@@ -27,6 +28,7 @@ export function UploadDialog({ app, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [report, setReport] = useState(null);
+  const [prepare, setPrepare] = useState(false);
 
   const choose = (f) => {
     if (!f) return;
@@ -68,11 +70,9 @@ export function UploadDialog({ app, onClose, onDone }) {
             <UploadFileIcon sx={{ fontSize: 32, color: "#0879df" }} />
             <Typography sx={{ fontWeight: 600 }}>{file ? file.name : "Choose a file or drop it here"}</Typography>
             <Typography sx={{ fontSize: 13, color: SHELL_UI.muted }}>One HTML file, or a ZIP with index.html and its CSS, JavaScript, images and fonts. Up to 25 MB.</Typography>
-            <Typography sx={{ fontSize: 13, color: SHELL_UI.muted, mt: 0.5 }}>
-              To show the signed-in user and the tenant, the application can use <code>window.AUGMIS.user.name</code> and <code>window.AUGMIS.tenant.name</code>,
-              or a tag such as <code>{'<span data-augmis="user.name"></span>'}</code>.
-            </Typography>
           </Box>
+          <Button size="small" sx={{ mt: 1 }} onClick={() => setPrepare(true)}>What does an application need to work well here?</Button>
+          {prepare && <PrepareDialog onClose={() => setPrepare(false)} />}
           <TextField label="Application name" required fullWidth size="small" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} sx={{ mt: 2.5 }} />
           {!app && <DatabaseNameField db={db} note=". With several lists: one table for each list, starting with this name." sx={{ mt: 2 }} />}
           {!app && <TextField label="Description" fullWidth size="small" value={description} onChange={(e) => setDescription(e.target.value)} inputProps={{ maxLength: 300 }} sx={{ mt: 2 }} />}

@@ -13,6 +13,7 @@ import {
 } from "@mui/material";
 
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 
 import api from "../../../services/api";
 import GeneratedAppPreview from "../aiappbuilder/simple/GeneratedAppPreview";
@@ -307,7 +308,15 @@ export default function PublishedAiApplication() {
             }
       }
     >
-      <AppWindowBar title={app?.app_name} />
+      <AppWindowBar title={app?.app_name}>
+        {/* The conversation of the AI Simple Builder. The server allows it only to the creator. */}
+        {app?.is_creator && (
+          <Button size="small" variant="outlined" startIcon={<AutoAwesomeIcon />} sx={{ textTransform: "none" }}
+            onClick={() => navigate(`/aiappbuilder/simple?app=${encodeURIComponent(app.app_slug)}`)}>
+            Enhance with AI
+          </Button>
+        )}
+      </AppWindowBar>
 
       <Box
         sx={{

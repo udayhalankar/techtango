@@ -1232,6 +1232,12 @@ const buildApplicationTenantScope = (
   };
 };
 
+/** An application of the AI Simple Builder is changed and published only by the person who created it. */
+const notCreator = (app, req) =>
+  app?.schema_json?.ui?.builder === "simple" &&
+  String(app.created_by) !== String(getRequestUserId(req));
+const ONLY_CREATOR = "Only the creator of this application can change it.";
+
 async function getAppBySlug(
   appSlug,
   req,
@@ -2285,6 +2291,7 @@ router.get("/published/:appSlug", async (req, res) => {
       app: {
         ...app,
         is_favorite: isFavorite,
+        is_creator: String(app.created_by) === String(userId),
       },
       schema: app.schema_json || {},
     });
@@ -2552,6 +2559,7 @@ router.patch("/:appSlug/publish", async (req, res) => {
         error: "Application not found for this tenant.",
       });
     }
+    if (notCreator(app, req)) return res.status(403).json({ error: ONLY_CREATOR });
 
     // Publishing is allowed only after the application/backend exists.
     await ensureAppTable(app.table_name, app.schema_json);
@@ -2600,6 +2608,7 @@ router.patch("/:appSlug/schema", async (req, res) => {
     if (!app) {
       return res.status(404).json({ error: "Application not found" });
     }
+    if (notCreator(app, req)) return res.status(403).json({ error: ONLY_CREATOR });
 
     const incomingSchema = req.body?.schema && typeof req.body.schema === "object"
       ? req.body.schema

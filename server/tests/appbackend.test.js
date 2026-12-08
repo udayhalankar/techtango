@@ -7,7 +7,9 @@ const { readPackage, resolvePath, PackageError } = require('../services/appbacke
 const { loadCode } = require('../services/appbackend/code');
 const { scanPackage } = require('../services/appbackend/scan');
 const { analyse, learn } = require('../services/appbackend/analyse');
-const { assemble, BOOT_MARK } = require('../services/appbackend/assemble');
+const { assemble, recordsOf, BOOT_MARK } = require('../services/appbackend/assemble');
+const ai = require('../services/appbackend/aiTables');
+const screens = require('../services/appbackend/aiConnect');
 const { cleanDesign, mergeDesign, toValue, DesignError } = require('../services/appbackend/design');
 
 assert.ok(ExcelJS);
@@ -152,6 +154,112 @@ test('analysis: a screen that only shows a table gets an input form', async () =
   assert.deepEqual(design.tables[0].fields.map((f) => `${f.name}:${f.type}`), ['asset_no:text', 'purchase_date:date']);
 });
 
+test('analysis: says what kind of application it is', async () => {
+  const kind = async (files) => (await study(files)).summary;
+  assert.equal((await kind({ 'index.html': page('<h1>Hotel</h1><script>const rows = [["R-1", "Ali"]];</script>') })).kind, 'design');
+  assert.equal((await kind({ 'index.html': page('<script>localStorage.setItem("a", "1")</script>') })).kind, 'browser');
+  const server = await kind({ 'index.html': page('<script>localStorage.setItem("session", "1"); fetch("/api/rooms")</script>') });
+  assert.equal(server.kind, 'server');
+  assert.match(server.notes[0], /\/api\/rooms/);
+  assert.equal((await kind({ 'index.html': page('<script type="module" src="/src/main.jsx"></script>') })).kind, 'source');
+});
+
+test('package: a project folder gives its finished version and its table definitions', async () => {
+  const pkg = await read({
+    'p/index.html': page('<script type="module" src="/src/main.tsx"></script>'), 'p/dist/index.html': page('<script src="/assets/a.js"></script>'), 'p/dist/assets/a.js': 'var a = 1;',
+    'p/server/db.js': 'db.exec(`CREATE TABLE rooms(id TEXT, number TEXT);`); const key = "private";', 'p/db/init.sql': 'CREATE TABLE guests (name TEXT); INSERT INTO guests VALUES (1);',
+  });
+  assert.deepEqual(pkg.files.map((f) => f.path).sort(), ['assets/a.js', 'index.html']);
+  assert.equal(pkg.dbSchema, 'CREATE TABLE rooms(id TEXT, number TEXT);\nCREATE TABLE guests (name TEXT)');
+});
+
+test('AI: private values are masked, pictures and libraries are left out', async () => {
+  const text = ai.mask('useState("Summer@2026"), {password: "abc"}, "ali@hotel.com", "+966 50 123 4567", "Room Service", "PO-2291"');
+  assert.ok(!/Summer|abc|ali@|123 4567/.test(text), text);
+  assert.ok(text.includes('"Room Service"') && text.includes('"PO-2291"'));
+  const library = Array.from({ length: 4000 }, (_x, i) => `function f${i}(a,b){return a+b+${i}}`).join('\n');
+  const pkg = await read({ 'index.html': page('<style>.x{}</style><svg><path d="M1"/></svg><h1>Hotel</h1><script src="a.js"></script>'), 'a.js': `${library}\nconst heads = ["Guest name", "Room", "Arrival date"];` });
+  const sent = ai.readable(pkg, loadCode(pkg));
+  assert.ok(sent.includes('Arrival date') && sent.includes('<h1>Hotel</h1>'));
+  assert.ok(!/f3999|<svg|\.x\{\}/.test(sent));
+});
+
+test('AI: the answer is cleaned and never changes existing tables', () => {
+  const old = { storage: [{ key: 'db', shape: 'object', scope: 'shared', parts: ['rooms', 'tasks'] }], tables: [
+    { name: 'rooms', label: 'Rooms', source: { type: 'storage', key: 'db', path: 'rooms' }, fields: [{ name: 'no', type: 'text' }] },
+    { name: 'tasks', label: 'Tasks', source: { type: 'storage', key: 'db', path: 'tasks' }, fields: [] }] };
+  const r = ai.addProposal(cleanDesign(old), { remarks: 'ok', tables: [
+    { name: 'room', label: 'Room', fields: [{ name: 'x', type: 'text' }] },
+    { name: 'tasks', label: 'Tasks', fields: [{ name: 'dueDate', label: 'Due', type: 'date', required: true }] },
+    { name: 'Purchase Orders"; drop', label: 'Purchase orders', about: 'Procurement', fields: [
+      { name: 'id', type: 'number' }, { name: 'PO No.', label: 'PO #', type: 'text', required: true }, { name: 'status', type: 'choice', options: ['Open', 'Open', 'Closed'] },
+      { name: 'kind', type: 'choice', options: [] }, { name: '__proto__', type: 'text' }, { name: 'value', type: 'money' }] },
+    { name: 'empty', label: 'Empty', fields: [] }, null] });
+  const design = cleanDesign(r.design);
+  assert.deepEqual(r.added, ['Tasks', 'Purchase orders']);
+  assert.deepEqual(design.tables.map((t) => t.name), ['rooms', 'tasks', 'purchase_orders_drop']);
+  assert.deepEqual(design.tables[0].fields.map((f) => f.name), ['no']);
+  assert.deepEqual(design.tables[1].fields, [{ name: 'dueDate', label: 'Due', type: 'date' }]);
+  const po = design.tables[2];
+  assert.equal(po.source.type, 'manual');
+  assert.deepEqual(po.fields.map((f) => [f.name, f.type]), [['po_no', 'text'], ['status', 'choice'], ['kind', 'text'], ['proto', 'text'], ['value', 'text']]);
+  assert.deepEqual(po.fields[1].options, ['Open', 'Closed']);
+});
+
+const board = () => read({ 'index.html': '<!doctype html>\n<html><head>\n<style>\n.a{}\n</style></head><body>\n<input placeholder="Search">\n<div id="c"></div>\n<script>\nconst tasks = [["214", "Open"]];\nfunction draw() { document.getElementById("c").innerHTML = tasks.map((t) => "<p>" + t[0] + "</p>").join(""); }\ndraw();\n</script></body></html>' });
+const boardDesign = cleanDesign({ storage: [], tables: [{ name: 'task', label: 'Task', source: { type: 'manual' }, fields: [{ name: 'room', type: 'text', required: true }, { name: 'due', type: 'date' }, { name: 'price', type: 'number' }, { name: 'stage', type: 'choice', options: ['Open', 'Done'] }] }] });
+const goodEdits = [
+  { file: 'index.html', from: 9, to: 10, old_start: 'const tasks = [["214"', text: 'function draw() { document.getElementById("c").innerHTML = AppData.list("task").map((t) => `<p data-edit="task" data-id="${t._id}">${AppData.esc(t.room)}</p>`).join(""); }' },
+  { file: 'index.html', from: 11, to: 11, old_start: 'draw();', text: 'AppData.onChange(draw);\ndraw();' }];
+
+test('screens: the code for the AI keeps its line numbers', async () => {
+  const text = screens.numbered(await board());
+  assert.match(text, /^9\|const tasks/m);
+  assert.ok(!text.includes('.a{}'));
+});
+
+test('screens: good edits are applied, mistakes are found', async () => {
+  const pkg = await board();
+  const ok = screens.applyEdits(pkg, goodEdits, boardDesign);
+  assert.deepEqual(ok.problems, []);
+  assert.ok(ok.pkg.files[0].content.toString().includes('AppData.onChange(draw);\ndraw();') && ok.pkg.files[0].text.includes('.a{}'));
+  assert.ok(pkg.files[0].text.includes('const tasks')); // the original is not touched
+  const problem = (edits, re) => assert.match(screens.applyEdits(pkg, edits, boardDesign).problems.join('\n'), re);
+  problem([], /do not use AppData/);
+  problem([{ ...goodEdits[0], text: 'function paint() { return AppData.list("task"); }' }, goodEdits[1]], /"draw" is used but no longer declared/);
+  problem([{ ...goodEdits[0], text: `${goodEdits[0].text}\nconst b = '<a onclick="go(1)">x</a>';` }, goodEdits[1]], /"go" is used/);
+  problem([goodEdits[0]], /onChange is never called/);
+  problem([{ ...goodEdits[0], from: 8 }], /begins with/);
+  problem([goodEdits[0], { ...goodEdits[0], from: 10, to: 10, old_start: 'function draw' }], /overlaps/);
+  problem([{ ...goodEdits[0], text: 'function draw() {' }, goodEdits[1]], /syntax error/);
+  problem([{ ...goodEdits[0], text: goodEdits[0].text.replace('list("task")', 'list("tasks")') }, goodEdits[1]], /no table/);
+  problem([...goodEdits, { file: 'index.html', from: 6, to: 6, old_start: '<input', text: '<input value="${state.search}">' }], /outside a script/);
+  problem([...goodEdits, { file: 'index.html', from: 4, to: 4, old_start: '', text: '</style>[left out]' }], /left out/);
+});
+
+test('screens: examples that are still written in the code are found', async () => {
+  const make = (script, name) => read({ 'index.html': page(`<h1>Tasks</h1><b>${name}</b><script>${script}</script>`) });
+  const old = await make('card("Occupancy", "78.4%", "of 248"); const rows = [["Sara Amri", "Open"]]; x = `<p>SAR 612</p>`;', 'Sara Amri');
+  const samples = [{ table: 'task', fields: ['room', 'stage'], rows: [['Sara Amri', 'Open']] }];
+  const left = (next) => screens.leftovers(old, next, boardDesign, samples).map((x) => x.split('"')[1]).sort();
+  assert.deepEqual(left(old), ['78.4%', 'SAR 612', 'Sara Amri']);
+  assert.deepEqual(left(await make('card("Occupancy", share(), ""); x = `<p>SAR ${sum}</p>`; y = "Open";', '')), []);
+});
+
+test('screens: samples fit the fields, tables become saved lists', async () => {
+  const samples = screens.readSamples(boardDesign, [{ table: 'task', fields: ['stage', 'room', 'due', 'price'], rows: [['Done', '214', '2026-07-19', '1,200'], ['Unknown', '307', '19 Jul', 'SAR 4'], ['', '', '', '']] }, { table: 'other', fields: [], rows: [] }]);
+  assert.deepEqual(samples, { task: [{ _id: 'sample-1', room: '214', due: '2026-07-19', price: 1200, stage: 'Done' }, { _id: 'sample-2', room: '307', due: '', price: null, stage: '' }] });
+  const design = cleanDesign(screens.connectDesign(boardDesign));
+  assert.deepEqual(design.tables[0].source, { type: 'storage', key: 'records.task', path: null });
+  assert.equal(design.tables[0].keyField, '_id');
+  assert.deepEqual(cleanDesign(screens.connectDesign(design)), design); // again gives the same
+  const side = { connected: true, design, samples };
+  const { pages } = assemble(await board(), recordsOf(side, true));
+  assert.ok(pages['index.html'].includes('"key":"records.task"') && pages['index.html'].includes('sample-1'));
+  assert.ok(!assemble(await board(), recordsOf(side, false)).pages['index.html'].includes('sample-1'));
+  assert.equal(recordsOf({ ...side, connected: false }, true), null);
+});
+
 test('analysis: a trial run adds lists and fields', () => {
   const start = { storage: [], tables: [] };
   const next = learn(start, { app: JSON.stringify({ user: { a: 1 }, items: [{ id: 1, qty: 2 }], tags: ['a'] }), 'app.theme': 'dark' });
@@ -229,4 +337,71 @@ test('pages: changing the page from code is handled by the platform', async () =
   assert.match(html, /__augmisLocation\.href = \(a \? "two\.html" : "b"\); location\.hash = "#k"; var u = location\.href;/);
   assert.equal(Buffer.from(/src="data:text\/javascript;charset=utf-8;base64,([^"]+)"/.exec(html)[1], 'base64').toString(), '__augmisLocation.reload(); __augmisLocation.assign("two.html");');
   assert.match(out.pages['two.html'], /var location = \{\}; location\.href = 1;/);
+});
+
+
+// ---------- enhancements by the creator (aiEnhance.js), with a replaced AI ----------
+const better = require('../services/appbackend/aiEnhance');
+const answer = (x) => ({ reply: 'Done.', title: 'New list', need_files: [], tables: [], edits: [], ...x });
+const wish = (pkg, design, answers, seen = []) => better.enhance({ pkg, design, name: 'Board', messages: [{ role: 'user', text: 'Please' }], provider: 'x' },
+  async (prompt, o) => { seen.push({ prompt, name: o.name }); return answers.shift(); });
+
+test('enhancement: a change with a new table and a style', async () => {
+  const pkg = await board();
+  const out = await wish(pkg, boardDesign, [answer({
+    tables: [{ name: 'note', label: 'Note', about: '', fields: [{ name: 'words', label: 'Words', type: 'text', required: true, options: [] }], removed_fields: [] },
+      { name: 'task', label: 'Task', about: '', fields: [{ name: 'stage', label: 'Step', type: 'choice', required: false, options: ['Late'] }], removed_fields: ['due'] }],
+    edits: [{ file: 'index.html', from: 4, to: 4, old_start: '.a{}', text: '.a{color:red}' }, { file: 'index.html', from: 11, to: 11, old_start: 'draw();', text: 'AppData.onChange(draw);\nAppData.list("note");\ndraw();' }],
+  })]);
+  assert.ok(out.changed && out.pkg.files[0].text.includes('.a{color:red}') && pkg.files[0].text.includes('.a{}'));
+  const design = cleanDesign(out.design);
+  assert.deepEqual(design.tables.map((t) => [t.name, t.source.key]), [['task', 'records.task'], ['note', 'records.note']]);
+  assert.deepEqual(design.tables[0].fields.map((f) => f.name), ['room', 'price', 'stage']);
+  assert.deepEqual(design.tables[0].fields[2], { name: 'stage', label: 'Step', type: 'choice', options: ['Open', 'Done', 'Late'] });
+  // Going back keeps the new table and brings the old fields back.
+  const back = cleanDesign(better.undoDesign(boardDesign, design));
+  assert.deepEqual(back.tables.map((t) => t.fields.length), [4, 1]);
+  assert.equal(back.tables[0].source.key, 'records.task');
+});
+
+test('enhancement: only an answer, corrections, and giving up', async () => {
+  const pkg = await board();
+  const only = await wish(pkg, boardDesign, [answer({ reply: 'Which list?' })]);
+  assert.deepEqual([only.changed, only.reply], [false, 'Which list?']);
+  const seen = [];
+  const bad = answer({ edits: [{ file: 'index.html', from: 11, to: 11, old_start: 'draw();', text: 'paint();' }] });
+  const good = answer({ edits: [{ file: 'index.html', from: 11, to: 11, old_start: 'draw();', text: 'draw(); draw();' }] });
+  assert.ok((await wish(pkg, boardDesign, [bad, good], seen)).pkg.files[0].text.includes('draw(); draw();'));
+  assert.match(seen[1].prompt, /"paint" is used but no longer declared/);
+  const type = answer({ tables: [{ name: 'task', label: 'Task', about: '', fields: [{ name: 'price', label: 'Price', type: 'date', required: false, options: [] }], removed_fields: [] }] });
+  await assert.rejects(wish(pkg, boardDesign, [type, type, type, type, type]), ai.AiError);
+});
+
+test('enhancement: fields that the changed code saves are found, removed ones stay away', () => {
+  const list = (...names) => ({ storage: [{ key: 'k', shape: 'array' }], tables: [{ name: 'visit', label: 'Visit', source: { type: 'storage', key: 'k', path: null }, fields: names.map((name) => ({ name })) }] });
+  const out = better.addFound(cleanDesign(list('id', 'name')), cleanDesign(list('id', 'name', 'fax', 'phone')), cleanDesign(list('id', 'name', 'fax')));
+  assert.deepEqual(out.tables[0].fields.map((f) => f.name), ['id', 'name', 'phone']);
+  assert.equal(out.storage.length, 1);
+});
+
+test('enhancement: masked values stay in the code', async () => {
+  const pkg = await read({ 'index.html': page('<script>\nconst mail = "info@hotel.com";\nshow(mail);\nfunction show() {}\n</script>') });
+  const edit = (text) => screens.applyEdits(pkg, [{ file: 'index.html', from: 2, to: 3, old_start: 'const mail', text }], boardDesign, { shown: ['index.html'] });
+  assert.ok(edit('const mail = "name@example.com";\nshow(mail, 1);').pkg.files[0].text.includes('"info@hotel.com";\nshow(mail, 1);'));
+  assert.match(edit('const post = "name@example.com"; show(post);').problems.join(), /masked value/);
+});
+
+test('enhancement: of a large application only the chosen files are sent; packed code is refused', async () => {
+  const big = `const DATA = [\n${'"some private row of data",\n'.repeat(9000)}];`;
+  const pkg = await read({ 'index.html': page('<script src="data.js"></script><script src="list.js"></script><script src="chart.js"></script>'), 'data.js': big, 'list.js': 'function drawList() { return DATA.length; }', 'chart.js': 'function drawChart() {}' });
+  const own = cleanDesign({ storage: [], tables: [] });
+  const seen = [];
+  const out = await wish(pkg, own, [{ files: ['list.js', 'nothing.js'] }, answer({ need_files: ['chart.js'] }), answer({ edits: [{ file: 'chart.js', from: 1, to: 1, old_start: 'function drawChart', text: 'function drawChart() { return 1; }' }] })], seen);
+  assert.ok(out.changed);
+  assert.match(seen[0].prompt, /data\.js \(\d+ characters\): DATA/);
+  assert.ok(!seen.some((x) => x.prompt.includes('private row')));
+  assert.ok(!seen[1].prompt.includes('=== chart.js') && seen[2].prompt.includes('=== chart.js') && seen[2].prompt.includes('=== list.js'));
+  const packed = await read({ 'index.html': page('<script src="a.js"></script>'), 'a.js': `var a=1;${'a=a+1;'.repeat(12000)}` });
+  assert.match(better.obstacle(packed), /packed/);
+  assert.equal(better.obstacle(pkg), '');
 });

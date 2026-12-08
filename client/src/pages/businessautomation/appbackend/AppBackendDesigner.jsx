@@ -2,16 +2,18 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogTitle, FormControlLabel, IconButton, MenuItem, Snackbar, Switch, TextField, Typography } from "@mui/material";
+  DialogTitle, FormControlLabel, LinearProgress, IconButton, MenuItem, Snackbar, Switch, TextField, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutline";
 import api from "../../../services/api";
 import { Section, ShellPage, ShellPageHeader, SHELL_UI, StatusChip } from "../../../shell/ui";
+import AiTablesDialog from "./AiTablesDialog";
 import { STATUS, UploadDialog } from "./AppBackendBuilder";
-import SandboxFrame from "./SandboxFrame";
 import ScanReport from "./ScanReport";
+import TrialFrame from "./TrialFrame";
 import UploadedAppRuntime from "./UploadedAppRuntime";
 import { errorText } from "./TableData";
 
@@ -56,6 +58,7 @@ function TableEditor({ table, built, count, onChange, onRemove }) {
           <Box sx={{ flex: 1 }} />
           {own && !built && <Button size="small" color="error" onClick={onRemove}>Remove table</Button>}
         </Box>
+        {table.about && <Typography sx={{ fontSize: 13.5, color: SHELL_UI.muted, mb: 1.5 }}>{table.about}</Typography>}
         {!table.fields.length && (
           <Typography sx={{ fontSize: 13.5, color: SHELL_UI.muted, mb: 1 }}>
             {stored ? "The fields are only known while the application runs. Records are saved completely in any case. Try the application and add a record to find the fields." : "Add the fields of this table."}
@@ -121,39 +124,18 @@ function StorageEditor({ area, tables, locked, onChange }) {
 
 // The application with a memory that is thrown away. What it saves shows its tables and fields.
 function TryDialog({ id, name, onClose }) {
-  const [app, setApp] = useState(null);
-  const [error, setError] = useState("");
-  const [start, setStart] = useState(null);
   const [keys, setKeys] = useState([]);
   const [problems, setProblems] = useState([]);
-  const memory = useRef({ storage: {}, session: {}, page: "", hash: "" });
-  const mount = () => setStart((s) => ({ no: (s?.no || 0) + 1, page: memory.current.page, hash: memory.current.hash, storage: { ...memory.current.storage }, session: { ...memory.current.session }, forms: [] }));
-
-  useEffect(() => {
-    api.get(`/appbackendbuilder/apps/${id}/preview`)
-      .then(({ data }) => { memory.current.page = data.entry; setApp(data); mount(); })
-      .catch((e) => setError(errorText(e, "The application could not be opened.")));
-  }, [id]);
-
-  const onMessage = (m) => {
-    const put = (target) => { if (m.value === null) delete target[m.key]; else target[String(m.key)] = String(m.value); };
-    if (m.type === "set") { put(memory.current.storage); setKeys(Object.keys(memory.current.storage)); }
-    if (m.type === "session") put(memory.current.session);
-    if (m.type === "hash") memory.current.hash = String(m.hash || "");
-    if (m.type === "page" && Object.prototype.hasOwnProperty.call(app.pages, m.page)) { memory.current.page = m.page; memory.current.hash = String(m.hash || ""); mount(); }
-    if (m.type === "reload") mount();
-    if (m.type === "lost") { memory.current.hash = ""; mount(); }
-    if (m.type === "problem" || m.type === "notice") setProblems((p) => (p.includes(m.text) || p.length > 8 ? p : [...p, String(m.text)]));
-  };
+  const saved = useRef({});
   return (
-    <Dialog open fullScreen onClose={() => onClose(memory.current.storage)}>
+    <Dialog open fullScreen onClose={() => onClose(saved.current)}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 2, px: 2, py: 1, borderBottom: `1px solid ${SHELL_UI.border}`, flexWrap: "wrap" }}>
         <Typography component="h2" sx={{ fontWeight: 600 }}>Try {name}</Typography>
         <Typography sx={{ flex: 1, fontSize: 13, color: SHELL_UI.muted, minWidth: 240 }}>
           Add a record on each screen. We learn the fields from it. Nothing you enter here is kept.
           {keys.length ? ` Saved so far: ${keys.join(", ")}.` : ""}
         </Typography>
-        <Button variant="contained" size="small" onClick={() => onClose(memory.current.storage)}>Done</Button>
+        <Button variant="contained" size="small" onClick={() => onClose(saved.current)}>Done</Button>
       </Box>
       {problems.length > 0 && (
         <Alert severity="warning" sx={{ borderRadius: 0, maxHeight: 110, overflow: "auto" }}>
@@ -161,8 +143,8 @@ function TryDialog({ id, name, onClose }) {
         </Alert>
       )}
       <Box sx={{ flex: 1, minHeight: 0 }}>
-        {error && <Alert severity="error" sx={{ m: 2 }}>{error}</Alert>}
-        {start ? <SandboxFrame key={start.no} app={app} start={start} onMessage={onMessage} title={name} /> : !error && <Box sx={{ p: 6, textAlign: "center" }}><CircularProgress size={28} /></Box>}
+        <TrialFrame url={`/appbackendbuilder/apps/${id}/preview`} title={name} onStorage={(s) => { saved.current = s; setKeys(Object.keys(s)); }}
+          onProblem={(text) => setProblems((p) => (p.includes(text) || p.length > 8 ? p : [...p, text]))} />
       </Box>
     </Dialog>
   );
@@ -178,7 +160,8 @@ export default function AppBackendDesigner() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState("");
-  const [dialog, setDialog] = useState(""); // try | upload | open | delete | clear
+  const [dialog, setDialog] = useState(""); // try | ai | connect | upload | open | delete | clear
+  const [proposal, setProposal] = useState(null); // message about the tables that AI proposed
 
   const show = useCallback((data) => {
     setApp(data);
@@ -188,6 +171,16 @@ export default function AppBackendDesigner() {
   useEffect(() => {
     api.get(url).then(({ data }) => show(data)).catch((e) => setError(errorText(e, "The application could not be loaded.")));
   }, [url, show]);
+
+  // AI connects the screens: ask until it is ready.
+  const running = app?.work?.state === "running";
+  useEffect(() => {
+    if (!running) return undefined;
+    const timer = setInterval(() => {
+      api.get(url).then(({ data }) => { if (data.work?.state !== "running") show(data); }).catch(() => {});
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [running, url, show]);
 
   const edit = (patch) => { setForm((f) => ({ ...f, ...patch })); setChanged(true); };
   const setTable = (i, t) => edit({ design: { ...form.design, tables: form.design.tables.map((x, n) => (n === i ? t : x)) } });
@@ -206,8 +199,9 @@ export default function AppBackendDesigner() {
   const saveDesign = () => api.put(`${url}/design`, form).then((r) => r.data);
   const post = (what) => api.post(`${url}/${what}`).then((r) => r.data);
 
-  const afterTry = async (samples) => {
+  const afterTry = async (all) => {
     setDialog("");
+    const samples = Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith("records."))); // connected tables are known
     if (!Object.keys(samples).length) return;
     try {
       // Values are not needed, only names and types: long texts are cut to keep the request small.
@@ -229,6 +223,9 @@ export default function AppBackendDesigner() {
   if (!app || !form) return <Box sx={{ p: 8, textAlign: "center" }}><CircularProgress size={28} /></Box>;
   if (dialog === "open") return <UploadedAppRuntime slug={app.slug} backLabel="Back to the review" onBack={() => { setDialog(""); api.get(url).then(({ data }) => show(data)).catch(() => {}); }} />;
 
+  const hasAi = app.aiServices.length > 0;
+  const toConnect = !app.connected && ["design", "server"].includes(app.summary.kind)
+    && form.design.tables.some((t) => t.include && (t.source.type !== "storage" || t.source.key === `records.${t.name}`));
   const toBuild = app.hasDraft || changed;
   const total = Object.values(app.records).reduce((a, b) => a + b, 0);
   const warnings = app.report.findings.filter((f) => f.level === "warn").length;
@@ -246,7 +243,7 @@ export default function AppBackendDesigner() {
             <Button startIcon={<PlayCircleOutlineIcon />} variant="outlined" onClick={() => setDialog("try")}>Try the application</Button>
             {app.built && <Button variant="outlined" onClick={() => setDialog("open")}>Open with saved data</Button>}
             {toBuild && (
-              <Button variant="contained" disabled={Boolean(busy)} onClick={() => act("build", async () => { if (changed) await saveDesign(); return post("build"); }, "The tables and APIs are ready.")}>
+              <Button variant={toConnect && hasAi ? "outlined" : "contained"} disabled={Boolean(busy) || running} onClick={() => act("build", async () => { if (changed) await saveDesign(); return post("build"); }, "The tables and APIs are ready.")}>
                 {busy === "build" ? "Building…" : app.built ? "Build the changes" : "Build"}
               </Button>
             )}
@@ -284,25 +281,61 @@ export default function AppBackendDesigner() {
       </Section>
 
       <Section title="Tables" subtitle="Each list of records gets its own table with read, add, change and delete APIs."
-        action={<Button startIcon={<AddIcon />} size="small" onClick={addTable}>Add table</Button>}>
-        {!tables.length && <Typography sx={{ fontSize: 14, color: SHELL_UI.muted }}>No lists of records were found. Try the application, or add a table with its own input form.</Typography>}
+        action={(
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+            {hasAi && <Button startIcon={<AutoAwesomeIcon />} size="small" disabled={running} onClick={() => setDialog("ai")}>Propose tables with AI</Button>}
+            <Button startIcon={<AddIcon />} size="small" onClick={addTable}>Add table</Button>
+          </Box>
+        )}>
+        {proposal && <Alert severity={proposal.severity} onClose={() => setProposal(null)} sx={{ mb: 2 }}>{proposal.text}</Alert>}
+        {!tables.length && (
+          <Alert severity="info" action={hasAi ? <Button size="small" variant="contained" onClick={() => setDialog("ai")}>Propose tables with AI</Button> : undefined}>
+            The application has no data that shows its tables. {hasAi ? "AI can work them out from the screens. You can also add tables yourself." : "Try the application, or add a table with its own input form."}
+          </Alert>
+        )}
         {tables.map((t, i) => (
           <TableEditor key={t.name} table={t} built={app.builtTables.includes(t.name)} count={app.records[t.name] || 0} onChange={(x) => setTable(i, x)}
             onRemove={() => edit({ design: { ...form.design, tables: tables.filter((_t, n) => n !== i) } })} />
         ))}
       </Section>
 
-      {storage.length > 0 && (
+      {(toConnect || app.connected || app.work) && hasAi && (
+        <Section title="Screens" subtitle={app.connected ? "The lists, boards and buttons of the application use the tables." : "The screens still show the examples of the design. They do not use the tables yet."}
+          action={app.connected && !running ? (
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+              <Button size="small" disabled={Boolean(busy)} onClick={() => setDialog("connect")}>Connect again</Button>
+              <Button size="small" disabled={Boolean(busy) || changed} onClick={() => act("disconnect", () => post("disconnect"), "The original screens are back. Build the changes to use them.")}>Use the original screens</Button>
+            </Box>
+          ) : undefined}>
+          {running && (
+            <Box>
+              <LinearProgress aria-label="The AI is connecting the screens" />
+              <Typography role="status" sx={{ mt: 1, fontSize: 14 }}>The AI is connecting the screens. This can take up to 10 minutes. You can leave this page.</Typography>
+            </Box>
+          )}
+          {!running && app.work && <Alert severity={app.work.state === "done" ? "success" : "error"} sx={{ mb: toConnect ? 2 : 0 }}>{app.work.text}</Alert>}
+          {!running && toConnect && (
+            <Box sx={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "wrap" }}>
+              <Typography sx={{ flex: "1 1 320px", fontSize: 14 }}>
+                AI can connect them: lists and boards show saved records, buttons such as "New" open an input form, and the examples of the design disappear. Check the tables above first.
+              </Typography>
+              <Button variant="contained" startIcon={<AutoAwesomeIcon />} disabled={Boolean(busy)} onClick={() => setDialog("connect")}>Connect the screens with AI</Button>
+            </Box>
+          )}
+        </Section>
+      )}
+
+      {storage.some((s) => !s.key.startsWith("records.")) && (
         <Section title="Other saved values" subtitle="Settings and counters. Choose which ones all users share and which ones each user has separately. This is fixed after the first build.">
-          {storage.map((s, i) => (
+          {storage.map((s, i) => !s.key.startsWith("records.") && (
             <StorageEditor key={s.key} area={s} tables={tables} locked={app.builtStorage.includes(s.key)} onChange={(x) => edit({ design: { ...form.design, storage: storage.map((o, n) => (n === i ? x : o)) } })} />
           ))}
         </Section>
       )}
 
       <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-        <Button variant="outlined" disabled={!changed || Boolean(busy)} onClick={() => act("save", saveDesign, "Saved. Build the changes to use them.")}>Save the review</Button>
-        <Button variant="outlined" disabled={Boolean(busy) || changed} onClick={() => setDialog("upload")}>Upload a new version</Button>
+        <Button variant="outlined" disabled={!changed || Boolean(busy) || running} onClick={() => act("save", saveDesign, "Saved. Build the changes to use them.")}>Save the review</Button>
+        <Button variant="outlined" disabled={Boolean(busy) || changed || running} onClick={() => setDialog("upload")}>Upload a new version</Button>
         <Box sx={{ flex: 1 }} />
         {app.status === "published" && <Button disabled={Boolean(busy)} onClick={() => act("unpublish", () => post("unpublish"), "Users can no longer open the application. The data is kept.")}>Unpublish</Button>}
         {app.status !== "published" && app.built && <Button color="error" disabled={Boolean(busy)} onClick={() => setDialog("clear")}>Clear test data</Button>}
@@ -310,6 +343,16 @@ export default function AppBackendDesigner() {
       </Box>
 
       {dialog === "try" && <TryDialog id={app.id} name={app.name} onClose={afterTry} />}
+      {dialog === "ai" && (
+        <AiTablesDialog app={app} mode="tables" design={form.design} onClose={() => setDialog("")}
+          onDone={(data) => {
+            setDialog("");
+            if (data.added.length) edit({ design: data.design });
+            setProposal({ severity: data.added.length ? "success" : "info",
+              text: [data.added.length ? `${data.added.length} table${data.added.length === 1 ? "" : "s"} proposed. Check them, then build.` : "The AI found no further tables.", data.remarks].filter(Boolean).join(" ") });
+          }} />
+      )}
+      {dialog === "connect" && <AiTablesDialog app={app} mode="connect" design={form.design} onClose={() => setDialog("")} onDone={(data) => { setDialog(""); setProposal(null); show({ ...data, design: form.design }); }} />}
       {dialog === "upload" && <UploadDialog app={app} onClose={() => setDialog("")} onDone={(data) => { setDialog(""); show(data); setNotice({ severity: "success", text: "The new version passed the scan. Check the tables and build the changes." }); }} />}
       <Dialog open={dialog === "delete" || dialog === "clear"} onClose={() => setDialog("")}>
         <DialogTitle>{dialog === "delete" ? `Delete ${app.name}?` : "Clear all data of this application?"}</DialogTitle>

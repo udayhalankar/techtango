@@ -2,14 +2,17 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from "@mui/material";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import CloudDoneOutlinedIcon from "@mui/icons-material/CloudDoneOutlined";
 import FullscreenIcon from "@mui/icons-material/Fullscreen";
 import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
 import api from "../../../services/api";
 import { SegmentedTabs, SHELL_UI } from "../../../shell/ui";
 import { AppWindowBar, useAppWindow } from "../../../shell/AppWindow";
+import EnhancePanel from "./EnhancePanel";
 import SandboxFrame from "./SandboxFrame";
 import TableData, { errorText } from "./TableData";
+import TrialFrame from "./TrialFrame";
 import { createSync } from "./storageSync";
 
 export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom Applications" }) {
@@ -24,6 +27,10 @@ export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom A
   const [notice, setNotice] = useState(null);
   const [link, setLink] = useState("");
   const [full, setFull] = useState(false);
+  const [enhance, setEnhance] = useState(false); // the conversation is open
+  const [preview, setPreview] = useState(null); // { version, storage } of a change that is not applied yet
+  const [problem, setProblem] = useState("");
+  const [reloads, setReloads] = useState(0);
   const sync = useRef(null);
   const here = useRef({ page: "", hash: "", session: {} });
   const no = useRef(0);
@@ -76,7 +83,7 @@ export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom A
       sync.current = null;
       if (s) s.flush().then(() => s.stop()); // leaving the page: send what is still open
     };
-  }, [base, refresh]);
+  }, [base, refresh, reloads]);
 
   useEffect(() => {
     const warn = (e) => { if (sync.current?.pending()) { e.preventDefault(); e.returnValue = ""; } };
@@ -99,12 +106,19 @@ export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom A
     try { await refresh(app); } catch (e) { setNotice({ severity: "error", text: errorText(e) }); }
   };
 
-  // Signing out: send what is still open first.
+  // Signing out, or another version starts: send what is still open first.
   const onLeave = useCallback(async () => {
     const saved = (await sync.current?.flush()) ?? true;
-    if (!saved) setNotice({ severity: "error", text: "There are changes that could not be saved yet. Try again before you sign out." });
+    if (!saved) setNotice({ severity: "error", text: "There are changes that could not be saved yet. Please try again." });
     return saved;
   }, []);
+
+  // The preview starts with the current data. What is entered there is thrown away.
+  const openPreview = (version) => {
+    setProblem("");
+    setPreview(version ? { version, storage: sync.current?.storage() || {} } : null);
+    if (version) setView("app");
+  };
 
   const onMessage = (m, reply) => {
     switch (m.type) {
@@ -161,10 +175,11 @@ export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom A
             {status.state === "saving" ? "Saving…" : <><CloudDoneOutlinedIcon sx={{ fontSize: 16 }} /> Saved</>}
           </Typography>
         )}
+      {app?.app.canEnhance && <Button size="small" variant={enhance ? "contained" : "outlined"} aria-pressed={enhance} startIcon={<AutoAwesomeIcon />} onClick={() => setEnhance(!enhance)} sx={{ textTransform: "none" }}>Enhance with AI</Button>}
       {tables.length > 0 && (
         <SegmentedTabs tabs={[
           { key: "app", label: "Application", active: view === "app", onClick: () => { setView("app"); if (view !== "app" && stale) refreshNow(); } },
-          { key: "data", label: "Data", active: view === "data", onClick: () => { sync.current?.flush(); setView("data"); } },
+          { key: "data", label: "Data", active: view === "data", onClick: () => { sync.current?.flush(); setPreview(null); setView("data"); } },
         ]} />
       )}
     </>
@@ -185,17 +200,31 @@ export default function UploadedAppRuntime({ slug, onBack, backLabel = "Custom A
           </Tooltip>
         </Box>
       )}
-      {stale && view === "app" && (
+      {stale && view === "app" && !preview && (
         <Alert severity="info" sx={{ borderRadius: 0, py: 0 }} action={<Button size="small" onClick={refreshNow}>Refresh</Button>}>
           Other users have changed data. Finish what you are typing, then refresh.
         </Alert>
       )}
+      <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: { xs: "column", md: "row" } }}>
+      {enhance && (
+        <EnhancePanel slug={slug} name={app?.app.name || "the application"} previewing={Boolean(preview)} problem={problem} onPreview={openPreview} onBeforeApply={onLeave} onClose={() => setEnhance(false)}
+          onLive={(text) => { setPreview(null); setReloads((n) => n + 1); setNotice({ severity: "success", text }); }} />
+      )}
+      <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column" }}>
+      {preview && <Alert severity="info" sx={{ borderRadius: 0, py: 0 }}>Preview of your change, with the current data. Nothing that you enter here is saved.</Alert>}
       <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+        {preview && (
+          <Box sx={{ position: "absolute", inset: 0, zIndex: 1, bgcolor: "#f5f6f7" }}>
+            <TrialFrame key={preview.version} url={`/appbackendbuilder/enhance/${encodeURIComponent(slug)}/preview`} title={`Preview of ${app?.app.name}`} storage={preview.storage} onProblem={(text, type) => { if (type === "problem") setProblem(text); }} />
+          </Box>
+        )}
         <Box sx={{ position: "absolute", inset: 0, display: view === "app" ? "block" : "none" }}>
           {start ? <SandboxFrame key={start.no} app={app} start={start} onMessage={onMessage} title={app.app.name} />
             : <Box sx={{ height: "100%", display: "grid", placeItems: "center" }}><CircularProgress size={28} /></Box>}
         </Box>
         {view === "data" && <TableData slug={slug} tables={tables} onChanged={() => setStale(true)} />}
+      </Box>
+      </Box>
       </Box>
 
       <Dialog open={Boolean(link)} onClose={() => setLink("")}>
